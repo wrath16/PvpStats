@@ -1151,6 +1151,48 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         DrawPlayer(mEvent.Victim, false, mEvent.VictimSnapshot);
         ImGui.SameLine();
         ImGui.Text(".");
+        DrawKnockoutResources(mEvent);
+    }
+
+    //victim's MP and Guard availability at the time of a knockout
+    private void DrawKnockoutResources(KnockoutEvent mEvent) {
+        //older matches did not record these
+        if(mEvent.VictimLastAliveMP == null) {
+            return;
+        }
+        var mp = (uint)mEvent.VictimLastAliveMP;
+        ImGui.SameLine();
+        ImGui.TextColored(mp >= 2500 ? ImGuiColors.DalamudOrange : ImGuiColors.DalamudGrey3, $"   {mp} MP");
+        if(ImGui.IsItemHovered()) {
+            ImGuiHelper.WrappedTooltip($"MP when knocked out: {mp} / 10000.");
+        }
+
+        var guardRecast = TimeSpan.FromSeconds(30);
+        var sinceGuard = mEvent.Timestamp - mEvent.VictimLastGuard;
+        bool guardReady = sinceGuard == null || sinceGuard >= guardRecast;
+        var guardLeft = guardReady ? 0 : Math.Ceiling((guardRecast - sinceGuard!.Value).TotalSeconds);
+        var guardTooltip = guardReady ? "Guard was ready."
+            : $"Guard was on cooldown: {guardLeft}s left (used {sinceGuard!.Value.TotalSeconds:0.0}s before the knockout).";
+        ImGui.SameLine();
+        ImGui.Text(" ");
+        ImGui.SameLine();
+        using(ImRaii.PushStyle(ImGuiStyleVar.Alpha, 0.3f, !guardReady)) {
+            if(_actionIcons.TryGetValue((uint)KeyAction.Guard, out var guardIcon)) {
+                ImGui.Image(Plugin.WindowManager.GetTextureHandle(guardIcon), new Vector2(20 * ImGuiHelpers.GlobalScale));
+            } else {
+                ImGui.Text("Guard");
+            }
+        }
+        if(ImGui.IsItemHovered()) {
+            ImGuiHelper.WrappedTooltip(guardTooltip);
+        }
+        if(!guardReady) {
+            ImGui.SameLine();
+            ImGui.TextDisabled($" {guardLeft}s");
+            if(ImGui.IsItemHovered()) {
+                ImGuiHelper.WrappedTooltip(guardTooltip);
+            }
+        }
     }
 
     private void DrawEvent(CombinedActionEvent mEvent) {
