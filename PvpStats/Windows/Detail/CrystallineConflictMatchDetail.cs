@@ -63,6 +63,16 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     private readonly Dictionary<CrystallineConflictTeamName, ShieldAnalytics> _teamShields = [];
     private static readonly uint ShieldGivenColumn = (uint)"ShieldGiven".GetHashCode();
     private static readonly uint ShieldEffectiveColumn = (uint)"ShieldEffective".GetHashCode();
+    private Dictionary<string, MitigationAnalytics>? _mitigation;
+    private readonly Dictionary<CrystallineConflictTeamName, double> _teamMitigation = [];
+    private static readonly uint MitigatedColumn = (uint)"DamageMitigated".GetHashCode();
+    private readonly Dictionary<KeyActionKind, bool> _keyActionFilters = new() {
+        { KeyActionKind.Defensive, true },
+        { KeyActionKind.CrowdControl, true },
+        { KeyActionKind.Hinder, false },
+        { KeyActionKind.Guard, false },
+    };
+    private readonly Dictionary<uint, string> _statusNames = [];
     private List<MatchEvent> _consolidatedEvents = [];
     private List<MatchEvent> _consolidatedEventsFiltered = [];
     private Dictionary<Type, bool> _eventFilters = [];
@@ -119,13 +129,13 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
 
         switch(match.MatchType) {
             default:
-                _defaultScoreboardSize = new Vector2(860, 680);
+                _defaultScoreboardSize = new Vector2(935, 680);
                 _defaultGraphSize = new Vector2(975, 900);
                 _defaultTimelineSize = new Vector2(700, 680);
                 _defaultCastsSize = new Vector2(975, 900);
                 break;
             case CrystallineConflictMatchType.Ranked:
-                _defaultScoreboardSize = new Vector2(860, 700);
+                _defaultScoreboardSize = new Vector2(935, 700);
                 _defaultGraphSize = new Vector2(975, 920);
                 _defaultTimelineSize = new Vector2(700, 700);
                 _defaultCastsSize = new Vector2(975, 920);
@@ -174,6 +184,13 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                     teamShields.Given += playerShields.Given;
                     teamShields.Effective += playerShields.Effective;
                     teamShields.Absorbed += playerShields.Absorbed;
+                }
+            }
+            _mitigation = _timeline.PlayerMitigationAnalytics;
+            if(_mitigation != null) {
+                foreach(var player in Match.Players ?? []) {
+                    if(player.Team is not { } team || !_mitigation.TryGetValue(player.Alias, out var playerMitigation)) continue;
+                    _teamMitigation[team] = _teamMitigation.GetValueOrDefault(team) + playerMitigation.Mitigated;
                 }
             }
             _eventFilters = new() {
@@ -260,6 +277,19 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 limitBreakCasts.Add(new(mEvent, effectEvent, _snapshotStyle == SnapshotStyle.Impact));
             }
             _consolidatedEvents = [.. _consolidatedEvents, .. limitBreakCasts];
+            //defensive cooldowns and crowd control
+            foreach(var keyAction in _timeline.KeyActions ?? []) {
+                if(string.IsNullOrEmpty(keyAction.Actor)) continue;
+                var action = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>(ClientLanguage.English).GetRowOrDefault(keyAction.ActionId);
+                if(action == null) continue;
+                _actionNames.TryAdd(action.Value.RowId, action.Value.Name.ToString());
+                _actionIcons.TryAdd(action.Value.RowId, action.Value.Icon);
+                if(keyAction.StatusId != 0 && !_statusNames.ContainsKey(keyAction.StatusId)) {
+                    var status = Plugin.DataManager.GetExcelSheet<Status>(ClientLanguage.English).GetRowOrDefault(keyAction.StatusId);
+                    _statusNames[keyAction.StatusId] = status?.Name.ToString() ?? "";
+                }
+                _consolidatedEvents.Add(keyAction);
+            }
             _consolidatedEvents.Sort();
             ApplyTimelineFilters();
 
@@ -715,7 +745,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         if(Plugin.Configuration.StretchScoreboardColumns ?? false) {
             tableFlags -= ImGuiTableFlags.ScrollX;
         }
-        using var table = ImRaii.Table($"postmatchplayers##{Match.Id}", 17, tableFlags);
+        using var table = ImRaii.Table($"postmatchplayers##{Match.Id}", 18, tableFlags);
         if(!table) return;
         var widthStyle = Plugin.Configuration.StretchScoreboardColumns ?? false ? ImGuiTableColumnFlags.WidthStretch : ImGuiTableColumnFlags.WidthFixed;
         ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch, ImGuiHelpers.GlobalScale * 100f, 0);
@@ -729,6 +759,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         ImGui.TableSetupColumn("HP Restored", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)"HPRestored".GetHashCode());
         ImGui.TableSetupColumn("Total Shielding", widthStyle, ImGuiHelpers.GlobalScale * 70f, ShieldGivenColumn);
         ImGui.TableSetupColumn("Effective Shielding", widthStyle, ImGuiHelpers.GlobalScale * 70f, ShieldEffectiveColumn);
+        ImGui.TableSetupColumn("Damage Mitigated", widthStyle, ImGuiHelpers.GlobalScale * 70f, MitigatedColumn);
         ImGui.TableSetupColumn("Time on Crystal", widthStyle, ImGuiHelpers.GlobalScale * 60f, (uint)"TimeOnCrystal".GetHashCode());
         ImGui.TableSetupColumn("Damage Dealt per Kill/Assist", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 100f, (uint)"DamageDealtPerKA".GetHashCode());
         ImGui.TableSetupColumn("Damage Dealt per Life", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 100f, (uint)"DamageDealtPerLife".GetHashCode());
@@ -770,6 +801,10 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         if(ImGui.TableNextColumn()) {
             ImGuiHelper.DrawTableHeader("Effective\nShielding");
             ImGuiHelper.WrappedTooltip("Damage absorbed by barriers the player cast, on anyone.");
+        }
+        if(ImGui.TableNextColumn()) {
+            ImGuiHelper.DrawTableHeader("Damage\nMitigated");
+            ImGuiHelper.WrappedTooltip("Damage prevented by the player's damage reductions, on anyone: their own Guard or Chiten, a Phalanx on the party, a Horrid Roar on an enemy.\n\nWorked out per hit from the damage that got through. Covers direct hits only, not damage over time or attacks nullified outright.");
         }
         if(ImGui.TableNextColumn()) {
             ImGuiHelper.DrawTableHeader("Time on\nCrystal");
@@ -833,6 +868,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 }
                 if(ImGui.TableNextColumn() && _shields != null) {
                     ImGuiHelper.DrawNumericCell($"{teamShields?.Effective ?? 0:f0}", -11f);
+                }
+                if(ImGui.TableNextColumn() && _mitigation != null) {
+                    ImGuiHelper.DrawNumericCell($"{_teamMitigation.GetValueOrDefault(row.Key):f0}", -11f);
                 }
                 if(ImGui.TableNextColumn()) {
                     ImGuiHelper.DrawNumericCell($"{ImGuiHelper.GetTimeSpanString(row.Value.TimeOnCrystal)}", -11f);
@@ -913,6 +951,14 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 ImGuiHelper.DrawNumericCell(ShowPercentages ? $"{share:P1}" : $"{effective:f0}", -11f, textColor);
                 DrawShieldTooltip(playerShields);
             }
+            if(ImGui.TableNextColumn() && _mitigation != null) {
+                _mitigation.TryGetValue(row.Key, out var playerMitigation);
+                double mitigated = playerMitigation?.Mitigated ?? 0;
+                double teamMitigated = player?.Team is { } mitigationTeam ? _teamMitigation.GetValueOrDefault(mitigationTeam) : 0;
+                double share = teamMitigated > 0 ? mitigated / teamMitigated : 0;
+                ImGuiHelper.DrawNumericCell(ShowPercentages ? $"{share:P1}" : $"{mitigated:f0}", -11f, textColor);
+                DrawMitigationTooltip(playerMitigation);
+            }
             if(ImGui.TableNextColumn()) {
                 ImGuiHelper.DrawNumericCell($"{(ShowPercentages ? string.Format("{0:P1}", _playerContributions?[row.Key].TimeOnCrystal) : ImGuiHelper.GetTimeSpanString(row.Value.TimeOnCrystal))}", -11f, textColor);
             }
@@ -931,6 +977,18 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             if(ImGui.TableNextColumn()) {
                 ImGuiHelper.DrawNumericCell($"{string.Format("{0:0.00}", row.Value.KDA)}", -11f, textColor);
             }
+        }
+    }
+
+    private void DrawMitigationTooltip(MitigationAnalytics? mitigation) {
+        if(mitigation == null || mitigation.Statuses.Count == 0 || !ImGui.IsItemHovered()) {
+            return;
+        }
+        using var tooltip = ImRaii.Tooltip();
+        var statusSheet = Plugin.DataManager.GetExcelSheet<Status>();
+        foreach(var status in mitigation.Statuses.OrderByDescending(x => x.Value)) {
+            var name = statusSheet.GetRowOrDefault(status.Key)?.Name.ToString() ?? $"Status {status.Key}";
+            ImGui.TextUnformatted($"{name}: {status.Value:f0}");
         }
     }
 
@@ -1034,6 +1092,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                         case Type _ when eventType == typeof(CombinedActionEvent):
                             DrawEvent(matchEvent as CombinedActionEvent);
                             break;
+                        case Type _ when eventType == typeof(KeyActionEvent):
+                            DrawEvent((KeyActionEvent)matchEvent);
+                            break;
                         default:
                             break;
                     }
@@ -1115,9 +1176,32 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                             });
                         }
                         ImGui.TableNextColumn();
+
+                        ImGui.TableNextColumn();
+                        ImGui.TableNextColumn();
+                        ImGui.TableNextColumn();
+
+                        DrawKeyActionFilter("Defensives", KeyActionKind.Defensive, "Defensive cooldowns: Guardian, the Warden's Paean, Heart of Corundum, Chiten and so on.");
+                        DrawKeyActionFilter("Crowd Control", KeyActionKind.CrowdControl, "Any action that landed a stun, silence, deep freeze, transformation, knockback or draw-in on an enemy.");
+                        DrawKeyActionFilter("Bind and Heavy", KeyActionKind.Hinder, "Any action that landed a bind or heavy on an enemy.");
+                        DrawKeyActionFilter("Guard and Purify", KeyActionKind.Guard, null);
                     }
                 }
             }
+        }
+    }
+
+    private void DrawKeyActionFilter(string label, KeyActionKind kind, string? help) {
+        ImGui.TableNextColumn();
+        var enabled = _keyActionFilters[kind];
+        if(ImGui.Checkbox(label, ref enabled)) {
+            _keyActionFilters[kind] = enabled;
+            RefreshQueue.QueueDataOperation(() => {
+                ApplyTimelineFilters();
+            });
+        }
+        if(help != null) {
+            ImGuiHelper.HelpMarker(help);
         }
     }
 
@@ -1219,6 +1303,39 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         DrawPlayer(mEvent.Victim, false, mEvent.VictimSnapshot);
         ImGui.SameLine();
         ImGui.Text(".");
+    }
+
+    private void DrawEvent(KeyActionEvent mEvent) {
+        using var style = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
+        DrawPlayer((PlayerAlias)mEvent.Actor);
+        ImGui.SameLine();
+        ImGui.Text(" used ");
+        ImGui.SameLine();
+        if(_actionIcons.TryGetValue(mEvent.ActionId, out var icon)) {
+            ImGui.Image(Plugin.WindowManager.GetTextureHandle(icon), new Vector2(24 * ImGuiHelpers.GlobalScale));
+            ImGui.SameLine();
+        }
+        ImGui.Text($" {_actionNames.GetValueOrDefault(mEvent.ActionId, "")}");
+        if(mEvent.Targets.Count > 0) {
+            ImGui.SameLine();
+            ImGui.Text(" on ");
+            ImGui.SameLine();
+            DrawPlayer((PlayerAlias)mEvent.Targets[0]);
+        }
+        if(mEvent.Targets.Count > 1) {
+            ImGui.SameLine();
+            ImGui.TextDisabled($" +{mEvent.Targets.Count - 1}");
+            if(ImGui.IsItemHovered()) {
+                using var tooltip = ImRaii.Tooltip();
+                for(int i = 1; i < mEvent.Targets.Count; i++) {
+                    DrawPlayer((PlayerAlias)mEvent.Targets[i]);
+                }
+            }
+        }
+        if(mEvent.StatusId != 0 && _statusNames.TryGetValue(mEvent.StatusId, out var statusName) && statusName.Length > 0) {
+            ImGui.SameLine();
+            ImGui.TextDisabled($" ({statusName})");
+        }
     }
 
     private void DrawEvent(CombinedActionEvent mEvent) {
@@ -2026,6 +2143,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             comparator = (r) => Match.Players.First(x => x.Alias.Equals(r.Key)).Alias.HomeWorld ?? "";
         } else if(columnId == 2) {
             comparator = (r) => Match.Players.First(x => x.Alias.Equals(r.Key)).Job ?? 0;
+        } else if(columnId == MitigatedColumn) {
+            comparator = (r) => _mitigation != null && _mitigation.TryGetValue(r.Key, out var mitigation) ? mitigation.Mitigated : 0d;
+            teamComparator = (r) => _teamMitigation.GetValueOrDefault(r.Key);
         } else if(columnId == ShieldGivenColumn || columnId == ShieldEffectiveColumn) {
             bool given = columnId == ShieldGivenColumn;
             comparator = (r) => _shields != null && _shields.TryGetValue(r.Key, out var shields) ? (given ? shields.Given : shields.Effective) : 0d;
@@ -2162,6 +2282,18 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                     bool match3 = (mEvent2.AffectedPlayers?.Any(x => x.FullName.Contains(fragment, StringComparison.OrdinalIgnoreCase)) ?? false) && _lbImpactFilter;
                     bool match4 = _actionNames[mEvent2.ActionId].Contains(fragment, StringComparison.OrdinalIgnoreCase);
                     if(match1 || match2 || match3 || match4) {
+                        filteredList.Add(mEvent);
+                        break;
+                    }
+                }
+            } else if(mEvent is KeyActionEvent keyAction) {
+                if(!_keyActionFilters.GetValueOrDefault(keyAction.Kind, true)) {
+                    continue;
+                }
+                foreach(var fragment in playerNames) {
+                    if(keyAction.Actor.Contains(fragment, StringComparison.OrdinalIgnoreCase)
+                        || keyAction.Targets.Any(x => x.Contains(fragment, StringComparison.OrdinalIgnoreCase))
+                        || _actionNames.GetValueOrDefault(keyAction.ActionId, "").Contains(fragment, StringComparison.OrdinalIgnoreCase)) {
                         filteredList.Add(mEvent);
                         break;
                     }

@@ -17,6 +17,7 @@ using PvpStats.Types.Action;
 using PvpStats.Types.ClientStruct;
 using PvpStats.Types.ClientStruct.Action;
 using PvpStats.Types.Event;
+using PvpStats.Types.Event.CrystallineConflict;
 using PvpStats.Types.Match;
 using PvpStats.Types.Match.Timeline;
 using PvpStats.Types.Player;
@@ -50,6 +51,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
     private Dictionary<uint, string> _shieldAliases = [];
     private DateTime _lastShieldUpdate = DateTime.UtcNow;
     private bool _gatesOpen;
+    private readonly List<MitigationData.StatusOn> _targetMitigation = [];
+    private readonly List<MitigationData.StatusOn> _attackerMitigation = [];
+    private readonly List<MitigationData.Share> _mitigationShares = [];
 
     private delegate void CCMatchEnd101Delegate(IntPtr p1, IntPtr p2, IntPtr p3, uint p4);
     [Signature("40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 ?? ?? ?? ?? 0F B6 42", DetourName = nameof(CCMatchEnd101Detour))]
@@ -102,6 +106,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
             },
             OnAbsorbed = (target, giver, statusId, amount) => {
                 if(GetShieldAnalytics(target) is { } targetAnalytics) targetAnalytics.Absorbed += amount;
+                AddAbsorbedMitigation(target, amount);
                 if(giver == 0) return;
                 if(GetShieldAnalytics(giver) is { } analytics) analytics.Effective += amount;
                 if(GetShieldStatus(giver, statusId) is { } status) status.Effective += amount;
@@ -178,6 +183,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 _currentMatchTimeline.LimitBreakCasts = new();
                 _currentMatchTimeline.LimitBreakEffects = new();
                 _currentMatchTimeline.MapEvents = new();
+                _currentMatchTimeline.KeyActions = new();
             }
 
             if(_plugin.Configuration.EnableActionAnalyticsCC ?? true) {
@@ -186,6 +192,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 _currentMatchTimeline.PlayerTargetedActionAnalytics = new();
                 _currentMatchTimeline.PlayerMedkitAnalytics = new();
                 _currentMatchTimeline.PlayerShieldAnalytics = new();
+                _currentMatchTimeline.PlayerMitigationAnalytics = new();
                 _currentMatchTimeline.PlayerTargetedStatusAnalytics = new();
                 _currentMatchTimeline.NameIdTargetedStatusAnalytics = new();
             }
@@ -352,6 +359,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
             };
             Dictionary<string, ActionAnalytics> playerActionAnalytics = new();
             Dictionary<uint, ActionAnalytics> nameIdActionAnalytics = new();
+            List<string> keyTargets = [];
+            uint keyStatus = 0;
+            bool keyDisplaced = false;
             HashSet<uint>? targetEntityIds = null;
             if(_castTargets != null) {
                 if(!_castTargets.TryGetValue(actor.EntityId, out var actionMap)) {
@@ -374,6 +384,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 string? targetWorld = null;
                 PlayerAlias? targetAlias = null;
                 var targetSnapshot = new BattleCharaSnapshot(target as IBattleChara);
+                uint targetDamage = 0;
+                uint controlStatus = 0;
+                bool displaced = false;
 
                 //setup action analytics
                 ActionAnalytics? actionAnalytics = null;
@@ -446,6 +459,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
                                 reflectedActionAnalytics!.Damage += amount;
                             } else {
                                 actionAnalytics.Damage += amount;
+                                targetDamage += amount;
                             }
                             break;
                         case ActionEffectType.Heal:
@@ -476,6 +490,15 @@ internal class CrystallineConflictMatchManager : IDisposable {
                         case ActionEffectType.ApplyStatusEffectTarget:
                             if(!isReflected) {
                                 actionAnalytics.StatusHits++;
+                                if(KeyActionData.HardControl.Contains(actionEffect.Value)
+                                    || (controlStatus == 0 && KeyActionData.SoftControl.Contains(actionEffect.Value))) {
+                                    controlStatus = actionEffect.Value;
+                                }
+                            }
+                            break;
+                        default:
+                            if(KeyActionData.IsDisplacement((byte)actionEffect.Type)) {
+                                displaced = true;
                             }
                             break;
                         case ActionEffectType.StatusNoEffect:
@@ -484,6 +507,21 @@ internal class CrystallineConflictMatchManager : IDisposable {
                                 actionAnalytics.StatusMisses++;
                             }
                             break;
+                    }
+                }
+
+                if(targetDamage > 0 && target is IPlayerCharacter && target.EntityId != actor.EntityId) {
+                    AddMitigation(actor, isPet, (IBattleChara)target, targetDamage);
+                }
+                if(actorAlias != null && targetAlias != null && !isPet && target.EntityId != actor.EntityId) {
+                    if(KeyActionData.Defensives.Contains(actionId)) {
+                        keyTargets.Add(targetAlias);
+                    } else if(controlStatus != 0 || displaced) {
+                        keyTargets.Add(targetAlias);
+                        if(KeyActionData.HardControl.Contains(controlStatus) || keyStatus == 0) {
+                            keyStatus = controlStatus;
+                        }
+                        keyDisplaced |= displaced;
                     }
                 }
 
@@ -515,6 +553,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
                     _currentMatchTimeline.NameIdTargetedActionAnalytics?[(uint)actorNameId].TryAdd(actionId, new());
                     _currentMatchTimeline.NameIdTargetedActionAnalytics![(uint)actorNameId][actionId] += targetedActionAnalytics;
                 }
+            }
+
+            if(actorAlias != null && !isPet && !CombatHelper.IsLimitBreak(actionId)) {
+                AddKeyAction(now, actionId, actorAlias, keyTargets, keyStatus, keyDisplaced);
             }
 
             if(CombatHelper.IsLimitBreak(actionId) && actionEvent != null) {
@@ -919,6 +961,112 @@ internal class CrystallineConflictMatchManager : IDisposable {
             analytics.Statuses[statusId] = status;
         }
         return status;
+    }
+
+    private void AddKeyAction(DateTime now, uint actionId, string actor, List<string> targets, uint controlStatus, bool displaced) {
+        var events = _currentMatchTimeline?.KeyActions;
+        if(events == null || _scoreboardPayloadReceived) {
+            return;
+        }
+        KeyActionKind kind;
+        if(KeyActionData.Defensives.Contains(actionId)) {
+            kind = KeyActionKind.Defensive;
+            controlStatus = 0;
+        } else if(KeyActionData.GuardActions.Contains(actionId)) {
+            kind = KeyActionKind.Guard;
+            controlStatus = 0;
+            targets = [];
+        } else if(targets.Count == 0) {
+            return;
+        } else if(displaced || KeyActionData.HardControl.Contains(controlStatus)) {
+            kind = KeyActionKind.CrowdControl;
+        } else {
+            kind = KeyActionKind.Hinder;
+        }
+
+        //an action can arrive as several effect packets, one per group of targets
+        KeyActionEvent? keyEvent = null;
+        for(int i = events.Count - 1; i >= 0; i--) {
+            if((now - events[i].Timestamp).TotalSeconds > KeyActionData.MergeSeconds) break;
+            if(events[i].ActionId == actionId && events[i].Actor == actor) {
+                keyEvent = events[i];
+                break;
+            }
+        }
+        if(keyEvent == null) {
+            keyEvent = new(now) { ActionId = actionId, Actor = actor, Kind = kind, StatusId = controlStatus };
+            events.Add(keyEvent);
+        } else {
+            if(kind < keyEvent.Kind) keyEvent.Kind = kind;
+            if(KeyActionData.HardControl.Contains(controlStatus) || keyEvent.StatusId == 0) keyEvent.StatusId = controlStatus;
+        }
+        foreach(var target in targets) {
+            if(!keyEvent.Targets.Contains(target)) keyEvent.Targets.Add(target);
+        }
+    }
+
+    private uint ResolvePlayerSource(uint source) {
+        if(_shieldAliases.ContainsKey(source)) return source;
+        //a pet's or turret's effect belongs to its owner
+        uint owner = _plugin.ObjectTable.SearchByEntityId(source)?.OwnerId ?? 0;
+        return _shieldAliases.ContainsKey(owner) ? owner : 0;
+    }
+
+    private void ReadMitigationStatuses(IBattleChara chara, List<MitigationData.StatusOn> statuses) {
+        statuses.Clear();
+        foreach(var status in chara.StatusList) {
+            if(MitigationData.Statuses.ContainsKey(status.StatusId)) {
+                statuses.Add(new(status.StatusId, ResolvePlayerSource(status.SourceId), status.Param));
+            }
+        }
+    }
+
+    private void CreditMitigation(List<MitigationData.Share> shares) {
+        var mitigation = _currentMatchTimeline?.PlayerMitigationAnalytics;
+        if(mitigation == null) return;
+        foreach(var share in shares) {
+            if(!_shieldAliases.TryGetValue(share.Source, out var alias)) continue;
+            if(!mitigation.TryGetValue(alias, out var analytics)) {
+                analytics = new();
+                mitigation[alias] = analytics;
+            }
+            analytics.Mitigated += share.Amount;
+            analytics.Statuses[share.StatusId] = analytics.Statuses.GetValueOrDefault(share.StatusId) + share.Amount;
+        }
+    }
+
+    private void AddMitigation(IGameObject attacker, bool attackerIsPet, IBattleChara target, uint damage) {
+        if(_currentMatchTimeline?.PlayerMitigationAnalytics == null || _scoreboardPayloadReceived) {
+            return;
+        }
+        ReadMitigationStatuses(target, _targetMitigation);
+        List<MitigationData.StatusOn>? onAttacker = null;
+        //a pet does not carry its owner's debuffs
+        if(!attackerIsPet && attacker is IBattleChara attackerChara) {
+            ReadMitigationStatuses(attackerChara, _attackerMitigation);
+            onAttacker = _attackerMitigation;
+        }
+        if(_targetMitigation.Count == 0 && (onAttacker?.Count ?? 0) == 0) {
+            return;
+        }
+        MitigationData.Split(damage, ResolvePlayerSource(attacker.EntityId), target.EntityId, _targetMitigation, onAttacker, _mitigationShares);
+        CreditMitigation(_mitigationShares);
+    }
+
+    //damage a barrier soaked never shows up as a hit, but was cut by the same statuses first
+    private void AddAbsorbedMitigation(uint targetEntityId, double absorbed) {
+        if(_currentMatchTimeline?.PlayerMitigationAnalytics == null || absorbed <= 0) {
+            return;
+        }
+        if(_plugin.ObjectTable.SearchByEntityId(targetEntityId) is not IBattleChara target) {
+            return;
+        }
+        ReadMitigationStatuses(target, _targetMitigation);
+        if(_targetMitigation.Count == 0) {
+            return;
+        }
+        MitigationData.Split(absorbed, 0, targetEntityId, _targetMitigation, null, _mitigationShares);
+        CreditMitigation(_mitigationShares);
     }
 
     private void UpdateShields(DateTime now) {
