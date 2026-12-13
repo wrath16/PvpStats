@@ -916,6 +916,13 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             SetupTimelineTeamPoints();
         }
         ImGuiHelper.HelpMarker("Affects the ordering of action events and which character snapshots are shown on hover.");
+        ImGui.SameLine();
+        bool showKnockoutResources = Plugin.Configuration.ShowKnockoutResourcesCC ?? true;
+        if(ImGui.Checkbox("MP and Guard", ref showKnockoutResources)) {
+            Plugin.Configuration.ShowKnockoutResourcesCC = showKnockoutResources;
+            Plugin.DataQueue.QueueDataOperation(Plugin.Configuration.Save);
+        }
+        ImGuiHelper.HelpMarker("Show each player's MP and Guard availability when they were knocked out.");
 
         using var child = ImRaii.Child("timelineChild", ImGui.GetContentRegionAvail(), true);
         if(Match.DutyStartTime >= Match.MatchStartTime) {
@@ -1157,7 +1164,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     //victim's MP and Guard availability at the time of a knockout
     private void DrawKnockoutResources(KnockoutEvent mEvent) {
         //older matches did not record these
-        if(mEvent.VictimLastAliveMP == null) {
+        if(mEvent.VictimLastAliveMP == null || !(Plugin.Configuration.ShowKnockoutResourcesCC ?? true)) {
             return;
         }
         var mp = (uint)mEvent.VictimLastAliveMP;
