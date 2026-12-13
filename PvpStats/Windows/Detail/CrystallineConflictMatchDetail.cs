@@ -68,7 +68,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     private static readonly uint MitigatedColumn = (uint)"DamageMitigated".GetHashCode();
     private readonly Dictionary<KeyActionKind, bool> _keyActionFilters = new() {
         { KeyActionKind.Defensive, true },
-        { KeyActionKind.CrowdControl, true },
+        { KeyActionKind.CrowdControl, false },
         { KeyActionKind.Hinder, false },
         { KeyActionKind.Guard, false },
     };
