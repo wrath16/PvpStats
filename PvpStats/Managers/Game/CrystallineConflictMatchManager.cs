@@ -43,6 +43,11 @@ internal class CrystallineConflictMatchManager : IDisposable {
     //p2 = results packet
     //p3 = results packet + offset (ref to specific variable?)
     //p4 = ???
+    //replay
+    private const uint TacticalCrystalNameId = 11350;
+    private ReplayRecorder? _replayRecorder;
+    private DateTime _lastReplaySample;
+
     private delegate void CCMatchEnd101Delegate(IntPtr p1, IntPtr p2, IntPtr p3, uint p4);
     [Signature("40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 ?? ?? ?? ?? 0F B6 42", DetourName = nameof(CCMatchEnd101Detour))]
     private readonly Hook<CCMatchEnd101Delegate> _ccMatchEndHook;
@@ -167,6 +172,8 @@ internal class CrystallineConflictMatchManager : IDisposable {
             _castTargets = [];
             _lastEventTimer = -1f;
             _scoreboardPayloadReceived = false;
+            _replayRecorder = (_plugin.Configuration.EnableReplayCC ?? true) ? new(DateTime.UtcNow) : null;
+            if(_replayRecorder != null) _currentMatchTimeline ??= new();
             _plugin.Log.Information($"starting new match on {_currentMatch.Arena}");
             _plugin.DataQueue.QueueDataOperation(async () => {
                 await _plugin.CCCache.AddMatch(_currentMatch);
@@ -630,6 +637,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
             if(ProcessMatchResults(resultsPacket)) {
                 await _plugin.CCCache.UpdateMatch(_currentMatch!);
                 if(_currentMatchTimeline != null) {
+                    if(_replayRecorder != null) _currentMatchTimeline.Replay = _replayRecorder.Snapshot();
                     await _plugin.Storage.UpdateCCTimeline(_currentMatchTimeline);
                 }
                 _ = _plugin.WindowManager.RefreshCCWindow();
@@ -654,6 +662,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
             if(ProcessMatchResults(resultsPacket)) {
                 await _plugin.CCCache.UpdateMatch(_currentMatch!);
                 if(_currentMatchTimeline != null) {
+                    if(_replayRecorder != null) _currentMatchTimeline.Replay = _replayRecorder.Snapshot();
                     await _plugin.Storage.UpdateCCTimeline(_currentMatchTimeline);
                 }
                 _ = _plugin.WindowManager.RefreshCCWindow();
@@ -672,6 +681,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
             _plugin.DataQueue.QueueDataOperation(async () => {
                 _plugin.Functions._opcodeMatchCount++;
                 if(_currentMatchTimeline != null) {
+                    if(_replayRecorder != null) _currentMatchTimeline.Replay = _replayRecorder.Snapshot();
                     await _plugin.Storage.UpdateCCTimeline(_currentMatchTimeline);
                 }
                 _currentMatch = null;
@@ -868,6 +878,27 @@ internal class CrystallineConflictMatchManager : IDisposable {
         return true;
     }
 
+    private void RecordReplay(DateTime now) {
+        var recorder = _replayRecorder;
+        if(recorder == null || (_currentMatch?.IsCompleted ?? true)) {
+            return;
+        }
+        if((now - _lastReplaySample).TotalSeconds < ReplayRecorder.Interval) {
+            return;
+        }
+        _lastReplaySample = now;
+        float time = (float)(now - recorder.Start).TotalSeconds;
+        foreach(var obj in _plugin.ObjectTable) {
+            if(obj is IPlayerCharacter pc) {
+                var world = _plugin.DataManager.GetExcelSheet<World>().GetRow(pc.HomeWorld.RowId).Name.ToString();
+                string alias = new PlayerAlias(pc.Name.ToString(), world);
+                recorder.AddPlayer(alias, pc.MaxHp, new(time, pc.Position.X, pc.Position.Z, pc.Rotation, pc.CurrentHp, pc.CurrentMp, pc.ShieldPercentage));
+            } else if(obj is IBattleNpc npc && npc.NameId == TacticalCrystalNameId) {
+                recorder.AddCrystal(new(time, npc.Position.X, npc.Position.Z));
+            }
+        }
+    }
+
     private unsafe void OnFrameworkUpdate(IFramework framework) {
         if(!IsMatchInProgress()) {
             return;
@@ -934,6 +965,13 @@ internal class CrystallineConflictMatchManager : IDisposable {
         }
 
         if(_currentMatchTimeline != null) {
+
+            //positions, for the replay
+            try {
+                RecordReplay(now);
+            } catch(Exception e) {
+                Plugin.Log2.Error(e, $"Error in recording replay");
+            }
 
             //crystal position
             try {

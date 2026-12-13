@@ -58,6 +58,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     private ulong _scoreboardTicks = 0;
     private readonly bool _easterEgg = false;
     private readonly CrystallineConflictMatchTimeline? _timeline;
+    private CrystallineConflictReplayView? _replayView;
+    private Vector2? _savedReplaySize;
+    private static readonly Vector2 _defaultReplaySize = new(900, 800);
     private List<MatchEvent> _consolidatedEvents = [];
     private List<MatchEvent> _consolidatedEventsFiltered = [];
     private Dictionary<Type, bool> _eventFilters = [];
@@ -648,6 +651,19 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                                 }
                                 _savedGraphSize = ImGui.GetWindowSize();
                                 DrawGraphs();
+                            }
+                        }
+                    }
+                    if(_timeline.Replay != null) {
+                        using(var tab = ImRaii.TabItem("Replay")) {
+                            if(tab) {
+                                if(CurrentTab != "Replay") {
+                                    SetWindowSize(_savedReplaySize ?? _defaultReplaySize);
+                                    CurrentTab = "Replay";
+                                }
+                                _savedReplaySize = ImGui.GetWindowSize();
+                                _replayView ??= new(Plugin, Match, _timeline);
+                                _replayView.Draw();
                             }
                         }
                     }

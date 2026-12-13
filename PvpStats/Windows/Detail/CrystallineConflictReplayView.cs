@@ -1,0 +1,511 @@
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
+using Lumina.Excel.Sheets;
+using PvpStats.Helpers;
+using PvpStats.Types.Match;
+using PvpStats.Types.Match.Timeline;
+using PvpStats.Types.Player;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+
+namespace PvpStats.Windows.Detail;
+
+/// <summary>
+/// The "Replay" tab of the match details: the match played back top-down on
+/// the game's map, from the positions recorded during it.
+/// </summary>
+internal class CrystallineConflictReplayView {
+    private const float MapTextureSize = 2048f;
+    private static readonly string[] SpeedLabels = ["0.5x", "1x", "2x", "4x", "8x"];
+    private static readonly float[] Speeds = [0.5f, 1f, 2f, 4f, 8f];
+
+    private sealed class Track {
+        public PlayerAlias Alias = PlayerAlias.Unknown;
+        public Job? Job;
+        public bool Friendly;
+        public bool Local;
+        public uint MaxHp;
+        public List<ReplayCodec.PlayerSample> Samples = [];
+    }
+
+    private readonly Plugin _plugin;
+    private readonly CrystallineConflictMatch _match;
+    private readonly CrystallineConflictMatchTimeline _timeline;
+    private readonly DateTime _start;
+    private readonly List<Track> _tracks = [];
+    private readonly List<ReplayCodec.CrystalSample> _crystal;
+    private readonly List<(float Time, string Text, bool Friendly)> _knockouts = [];
+    private readonly CrystallineConflictTeamName _leftTeam;
+    private readonly CrystallineConflictTeamName _rightTeam;
+    private readonly float _matchStart;
+    private readonly float _begin;
+    private readonly float _end;
+
+    //the whole area anyone set foot in, spawn rooms included
+    private readonly Vector2 _arenaMin;
+    private readonly Vector2 _arenaMax;
+    private readonly string? _mapPath;
+    private readonly float _mapScale = 1f;
+    private readonly Vector2 _mapOffset;
+
+    //view: world position at the centre of the canvas, and zoom over "fit"
+    private Vector2 _centre;
+    private float _zoom = 1f;
+    private bool _dragged;
+
+    private float _time;
+    private bool _playing;
+    private int _speed = 1;
+    private bool _showNames = true;
+    private bool _follow;
+    private Track? _selected;
+
+    //the game's own gauge art: x0, y0, x1, y1 in a 1024x512 texture
+    private const string GaugeTexture = "ui/uld/PvPMKSGauge_hr1.tex";
+    private static readonly Vector4 GaugeFrame = new(2, 6, 424, 52);
+    private static readonly Vector4 GaugePlate = new(429, 3, 835, 56);
+    private const uint Blue = 0xFFE88F3F;
+    private const uint Red = 0xFF3C45E0;
+    private const float MatchSeconds = 300f;
+
+    public CrystallineConflictReplayView(Plugin plugin, CrystallineConflictMatch match, CrystallineConflictMatchTimeline timeline) {
+        _plugin = plugin;
+        _match = match;
+        _timeline = timeline;
+        var replay = timeline.Replay!;
+        _start = replay.Start;
+        //your team on the left in blue, as the game shows it
+        _leftTeam = match.LocalPlayerTeam?.TeamName ?? CrystallineConflictTeamName.Astra;
+        _rightTeam = _leftTeam == CrystallineConflictTeamName.Astra ? CrystallineConflictTeamName.Umbra : CrystallineConflictTeamName.Astra;
+
+        foreach(var (alias, data) in replay.Players) {
+            var player = match.Players?.FirstOrDefault(x => x.Alias.Equals(alias));
+            //anyone who is not in the match was only passing by before it began
+            if(player == null) continue;
+            var samples = ReplayCodec.ReadPlayer(data);
+            if(samples.Count == 0) continue;
+            _tracks.Add(new() {
+                Alias = player.Alias,
+                Job = player.Job,
+                Friendly = player.Team == _leftTeam,
+                Local = match.LocalPlayer is not null && match.LocalPlayer.Equals(player.Alias),
+                MaxHp = replay.MaxHp.TryGetValue(alias, out uint maxHp) ? maxHp : 0,
+                Samples = samples,
+            });
+        }
+        _tracks = [.. _tracks.OrderByDescending(x => x.Friendly).ThenBy(x => x.Job)];
+        _crystal = ReplayCodec.ReadCrystal(replay.Crystal);
+
+        float last = _tracks.Count > 0 ? _tracks.Max(x => x.Samples[^1].Time) : 0;
+        _matchStart = match.MatchStartTime is { } start ? (float)(start - replay.Start).TotalSeconds : 0;
+        _begin = Math.Clamp(_matchStart - 3f, 0, last);
+        _end = match.MatchEndTime is { } end ? Math.Clamp((float)(end - replay.Start).TotalSeconds + 3f, _begin, last) : last;
+        _time = _begin;
+
+        foreach(var kill in timeline.Kills ?? []) {
+            float time = (float)(kill.Timestamp - replay.Start).TotalSeconds;
+            string by = kill.CreditedKiller is not null ? $" by {kill.CreditedKiller.Name}" : "";
+            bool friendly = _tracks.FirstOrDefault(x => x.Alias.Equals(kill.Victim))?.Friendly ?? false;
+            _knockouts.Add((time, $"{kill.Victim?.Name} knocked out{by}", friendly));
+        }
+        _knockouts = [.. _knockouts.OrderBy(x => x.Time)];
+
+        Vector2 min = new(float.MaxValue), max = new(float.MinValue);
+        foreach(var sample in _tracks.SelectMany(x => x.Samples)) {
+            min = Vector2.Min(min, new(sample.X, sample.Z));
+            max = Vector2.Max(max, new(sample.X, sample.Z));
+        }
+        if(min.X > max.X) {
+            min = new(-100);
+            max = new(100);
+        }
+        _arenaMin = min - new Vector2(22);
+        _arenaMax = max + new Vector2(22);
+        _centre = (_arenaMin + _arenaMax) / 2f;
+
+        var map = _plugin.DataManager.GetExcelSheet<TerritoryType>().GetRowOrDefault(match.TerritoryId)?.Map.ValueNullable;
+        if(map != null) {
+            string id = map.Value.Id.ToString();
+            if(id.Contains('/')) {
+                _mapPath = $"ui/map/{id}/{id.Replace("/", "")}_m.tex";
+                _mapScale = map.Value.SizeFactor / 100f;
+                _mapOffset = new(map.Value.OffsetX, map.Value.OffsetY);
+            }
+        }
+    }
+
+    private string Clock(float time) {
+        float seconds = time - _matchStart;
+        string sign = seconds < 0 ? "-" : "";
+        int whole = (int)MathF.Abs(seconds);
+        return $"{sign}{whole / 60}:{whole % 60:00}";
+    }
+
+    /// <summary>Value of a stepped progress series at the current time.</summary>
+    private float ProgressAt<T>(List<T>? events, float divisor) where T : Types.Event.CrystallineConflict.ProgressEvent {
+        if(events == null || events.Count == 0) return 0;
+        var now = _start.AddSeconds(_time);
+        int low = 0, high = events.Count - 1, found = -1;
+        while(low <= high) {
+            int mid = (low + high) / 2;
+            if(events[mid].Timestamp <= now) {
+                found = mid;
+                low = mid + 1;
+            } else {
+                high = mid - 1;
+            }
+        }
+        return found < 0 ? 0 : events[found].Points / divisor;
+    }
+
+    private (Vector2 Position, float Rotation, ReplayCodec.PlayerSample Sample)? StateOf(Track track) {
+        int index = ReplayCodec.IndexAt(track.Samples, _time, x => x.Time);
+        if(index < 0) return null;
+        var (x, z, rotation) = ReplayRecorder.Interpolate(track.Samples, index, _time);
+        return (new(x, z), rotation, track.Samples[index]);
+    }
+
+    public void Draw() {
+        if(_tracks.Count == 0) {
+            ImGui.TextUnformatted("No replay was recorded for this match.");
+            return;
+        }
+        if(_playing) {
+            _time += ImGui.GetIO().DeltaTime * Speeds[_speed];
+            if(_time >= _end) {
+                _time = _end;
+                _playing = false;
+            }
+        }
+
+        DrawControls();
+        DrawTimeline();
+
+        float rosterWidth = 210f * ImGuiHelpers.GlobalScale;
+        var available = ImGui.GetContentRegionAvail();
+        if(available.X - rosterWidth < 120 || available.Y < 120) return;
+        Vector2 canvasSize = new(available.X - rosterWidth - ImGui.GetStyle().ItemSpacing.X, available.Y);
+        DrawCanvas(canvasSize);
+        ImGui.SameLine();
+        DrawRoster(new(rosterWidth, available.Y));
+    }
+
+    private void DrawControls() {
+        if(ImGui.Button(_playing ? "Pause" : "Play", new Vector2(60f * ImGuiHelpers.GlobalScale, 0))) {
+            if(!_playing && _time >= _end) _time = _begin;
+            _playing = !_playing;
+        }
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(70f * ImGuiHelpers.GlobalScale);
+        ImGui.Combo("##replaySpeed", ref _speed, SpeedLabels, SpeedLabels.Length);
+        ImGui.SameLine();
+        ImGui.TextUnformatted($"{Clock(_time)} / {Clock(_end)}");
+        ImGui.SameLine();
+        ImGui.Checkbox("Names", ref _showNames);
+        ImGui.SameLine();
+        ImGui.Checkbox("Follow", ref _follow);
+        ImGuiHelper.WrappedTooltip("Keep the selected player in the middle. Click a player on the map or in the list to select them.");
+        ImGui.SameLine();
+        if(ImGui.Button("Reset view")) {
+            _centre = (_arenaMin + _arenaMax) / 2f;
+            _zoom = 1f;
+            _follow = false;
+        }
+        ImGuiHelper.WrappedTooltip("Scroll to zoom, drag to move the map.");
+        var lastKnockout = _knockouts.LastOrDefault(x => x.Time <= _time && _time - x.Time < 6f);
+        if(lastKnockout.Text != null) {
+            ImGui.SameLine();
+            ImGui.TextColored(lastKnockout.Friendly ? _plugin.Configuration.Colors.CCPlayerTeam : _plugin.Configuration.Colors.CCEnemyTeam, $"{Clock(lastKnockout.Time)} {lastKnockout.Text}");
+        }
+    }
+
+    /// <summary>A scrub bar with a tick for every knockout.</summary>
+    private void DrawTimeline() {
+        float height = 18f * ImGuiHelpers.GlobalScale;
+        var origin = ImGui.GetCursorScreenPos();
+        Vector2 size = new(ImGui.GetContentRegionAvail().X, height);
+        ImGui.InvisibleButton("##replayTimeline", size);
+        float span = MathF.Max(0.1f, _end - _begin);
+        if(ImGui.IsItemActive()) {
+            _time = Math.Clamp(_begin + (ImGui.GetIO().MousePos.X - origin.X) / size.X * span, _begin, _end);
+        }
+        float X(float time) => origin.X + Math.Clamp((time - _begin) / span, 0, 1) * size.X;
+        var drawList = ImGui.GetWindowDrawList();
+        drawList.AddRectFilled(origin, origin + size, 0xFF3A3A3A);
+        //before the gates open and after the match ends
+        drawList.AddRectFilled(origin, new(X(_matchStart), origin.Y + height), 0x90000000);
+        if(_match.MatchEndTime is { } end) {
+            drawList.AddRectFilled(new(X((float)(end - _start).TotalSeconds), origin.Y), origin + size, 0x90000000);
+        }
+        drawList.AddRectFilled(origin, new(X(_time), origin.Y + height), 0x30FFFFFF);
+        foreach(var knockout in _knockouts) {
+            var color = ImGui.GetColorU32(knockout.Friendly ? _plugin.Configuration.Colors.CCPlayerTeam : _plugin.Configuration.Colors.CCEnemyTeam);
+            float x = X(knockout.Time);
+            drawList.AddRectFilled(new(x - 1f, origin.Y + 3f), new(x + 1f, origin.Y + height - 3f), color);
+        }
+        drawList.AddRectFilled(new(X(_time) - 1f, origin.Y - 1f), new(X(_time) + 1f, origin.Y + height + 1f), 0xFFFFFFFF);
+        if(ImGui.IsItemHovered()) {
+            float hovered = _begin + (ImGui.GetIO().MousePos.X - origin.X) / size.X * span;
+            var near = _knockouts.Where(x => MathF.Abs(X(x.Time) - ImGui.GetIO().MousePos.X) < 4f).Select(x => $"{Clock(x.Time)} {x.Text}").ToList();
+            ImGui.SetTooltip(near.Count > 0 ? string.Join("\n", near) : Clock(hovered));
+        }
+    }
+
+    private void DrawCanvas(Vector2 size) {
+        var origin = ImGui.GetCursorScreenPos();
+        ImGui.InvisibleButton("##replayCanvas", size);
+        bool hovered = ImGui.IsItemHovered();
+        bool active = ImGui.IsItemActive();
+        var io = ImGui.GetIO();
+
+        //fit the whole arena in the canvas without stretching it, then zoom
+        var world = _arenaMax - _arenaMin;
+        float fit = MathF.Min(size.X / world.X, size.Y / world.Y);
+        float zoom = fit * _zoom;
+
+        if(_follow && _selected != null && StateOf(_selected) is { } followed) {
+            _centre = Vector2.Lerp(_centre, followed.Position, 0.2f);
+        }
+        if(hovered && io.MouseWheel != 0) {
+            //keep whatever is under the cursor where it is
+            Vector2 cursorWorld = _centre + (io.MousePos - origin - size / 2f) / zoom;
+            _zoom = Math.Clamp(_zoom * MathF.Pow(1.2f, io.MouseWheel), 0.5f, 12f);
+            zoom = fit * _zoom;
+            _centre = cursorWorld - (io.MousePos - origin - size / 2f) / zoom;
+        }
+        if(ImGui.IsItemActivated()) _dragged = false;
+        if(active && io.MouseDelta != Vector2.Zero) {
+            if(io.MouseDragMaxDistanceSqr[0] > 9f) _dragged = true;
+            if(_dragged) {
+                _centre -= io.MouseDelta / zoom;
+                _follow = false;
+            }
+        }
+
+        Vector2 ToScreen(Vector2 position) => origin + size / 2f + (position - _centre) * zoom;
+        var drawList = ImGui.GetWindowDrawList();
+        drawList.PushClipRect(origin, origin + size, true);
+        drawList.AddRectFilled(origin, origin + size, 0xFF14110F);
+
+        if(_mapPath != null) {
+            //the part of the map texture under the canvas
+            Vector2 worldMin = _centre - size / 2f / zoom;
+            Vector2 worldMax = _centre + size / 2f / zoom;
+            Vector2 uvMin = ((worldMin + _mapOffset) * _mapScale + new Vector2(MapTextureSize / 2f)) / MapTextureSize;
+            Vector2 uvMax = ((worldMax + _mapOffset) * _mapScale + new Vector2(MapTextureSize / 2f)) / MapTextureSize;
+            drawList.AddImage(_plugin.WindowManager.GetTextureHandle(_mapPath), origin, origin + size, uvMin, uvMax, 0xFF9A9A9A);
+        }
+
+        //crystal
+        int crystalIndex = ReplayCodec.IndexAt(_crystal, _time, x => x.Time);
+        if(_crystal.Count > 0) {
+            var a = _crystal[Math.Max(crystalIndex, 0)];
+            Vector2 position = new(a.X, a.Z);
+            if(crystalIndex >= 0 && crystalIndex + 1 < _crystal.Count) {
+                var b = _crystal[crystalIndex + 1];
+                float k = Math.Clamp((_time - a.Time) / Math.Max(0.01f, b.Time - a.Time), 0, 1);
+                position = Vector2.Lerp(position, new(b.X, b.Z), b.Time - a.Time > 2f ? 0 : k);
+            }
+            var point = ToScreen(position);
+            float r = MathF.Max(8f, zoom * 1.8f);
+            drawList.AddCircle(point, zoom * 5f, 0x80FFE97F, 48, 1.5f);
+            drawList.AddQuadFilled(point + new Vector2(0, -r), point + new Vector2(r * 0.7f, 0), point + new Vector2(0, r), point + new Vector2(-r * 0.7f, 0), 0xFFFFE97F);
+            drawList.AddQuad(point + new Vector2(0, -r), point + new Vector2(r * 0.7f, 0), point + new Vector2(0, r), point + new Vector2(-r * 0.7f, 0), 0xFFFFFFFF, 1.5f);
+        }
+
+        float radius = Math.Clamp(zoom * 1.3f, 10f, 18f) * ImGuiHelpers.GlobalScale;
+        Track? clicked = null;
+        float clickedDistance = radius + 6f;
+        //selected player last, so they are on top
+        foreach(var track in _tracks.OrderBy(x => x == _selected)) {
+            if(StateOf(track) is not { } state) continue;
+            var point = ToScreen(state.Position);
+            var sample = state.Sample;
+            bool dead = sample.Hp == 0;
+            float distance = Vector2.Distance(point, io.MousePos);
+            if(distance < clickedDistance) {
+                clicked = track;
+                clickedDistance = distance;
+            }
+            var teamColor = track.Friendly ? _plugin.Configuration.Colors.CCPlayerTeam : _plugin.Configuration.Colors.CCEnemyTeam;
+            if(dead) teamColor = new(0.3f, 0.3f, 0.3f, 0.7f);
+            uint color = ImGui.GetColorU32(teamColor);
+            uint highlight = ImGui.GetColorU32(_plugin.Configuration.Colors.CCLocalPlayer);
+
+            if(!dead) {
+                //facing: 0 is south, a quarter turn is east
+                Vector2 facing = new(MathF.Sin(state.Rotation), MathF.Cos(state.Rotation));
+                Vector2 side = new(facing.Y, -facing.X);
+                drawList.AddTriangleFilled(point + facing * (radius + 7f), point + facing * radius * 0.6f + side * radius * 0.6f, point + facing * radius * 0.6f - side * radius * 0.6f, color);
+            }
+            drawList.AddCircleFilled(point, radius, color, 24);
+            if(track.Job != null && TextureHelper.JobIcons.TryGetValue((Job)track.Job, out uint icon)) {
+                Vector2 half = new(radius * 0.95f);
+                drawList.AddImage(_plugin.WindowManager.GetTextureHandle(icon), point - half, point + half, Vector2.Zero, Vector2.One, dead ? 0x80FFFFFF : 0xFFFFFFFF);
+            }
+            bool marked = track.Local || track == _selected;
+            drawList.AddCircle(point, radius, marked ? highlight : 0xFF000000, 24, marked ? 2.5f : 1.5f);
+            if(track == _selected) drawList.AddCircle(point, radius + 4f, highlight, 24, 1.5f);
+
+            if(!dead && track.MaxHp > 0) {
+                //HP in the team's colour, shield over it, MP underneath
+                float width = radius * 2.6f;
+                Vector2 barMin = point + new Vector2(-width / 2f, -radius - 11f);
+                drawList.AddRectFilled(barMin - new Vector2(1), barMin + new Vector2(width + 1, 8f), 0xD0000000);
+                float hp = Math.Clamp(sample.Hp / (float)track.MaxHp, 0, 1);
+                drawList.AddRectFilled(barMin, barMin + new Vector2(width * hp, 4.5f), color);
+                if(sample.Shield > 0) {
+                    drawList.AddRectFilled(barMin, barMin + new Vector2(width * Math.Clamp(sample.Shield / 100f, 0, 1), 2f), 0xFF7FE9FF);
+                }
+                drawList.AddRectFilled(barMin + new Vector2(0, 5f), barMin + new Vector2(width * Math.Clamp(sample.Mp / 10000f, 0, 1), 7f), 0xFFC5D322);
+            }
+            if(_showNames || marked) {
+                string name = dead ? $"{track.Alias.Name} (KO)" : track.Alias.Name;
+                var textSize = ImGui.CalcTextSize(name);
+                Vector2 textPosition = point + new Vector2(-textSize.X / 2f, radius + 2f);
+                drawList.AddText(textPosition + new Vector2(1), 0xFF000000, name);
+                drawList.AddText(textPosition, marked ? highlight : 0xFFFFFFFF, name);
+            }
+        }
+        if(hovered && ImGui.IsMouseReleased(ImGuiMouseButton.Left) && !_dragged) {
+            _selected = clicked;
+        }
+
+        DrawGauge(drawList, origin, size);
+        drawList.PopClipRect();
+    }
+
+    /// <summary>
+    /// The match gauge, laid out like the game's: team names and progress,
+    /// the clock, and a track with each team's best progress and the crystal.
+    /// </summary>
+    private void DrawGauge(ImDrawListPtr drawList, Vector2 canvasOrigin, Vector2 canvasSize) {
+        float scale = ImGuiHelpers.GlobalScale;
+        float width = MathF.Min(640f * scale, canvasSize.X - 20f);
+        if(width < 260f) return;
+        float rowHeight = 22f * scale;
+        Vector2 origin = new(canvasOrigin.X + (canvasSize.X - width) / 2f, canvasOrigin.Y + 6f * scale);
+        float plateWidth = 150f * scale;
+        float bandWidth = (width - plateWidth) / 2f;
+
+        float leftProgress = ProgressAt(_timeline.TeamProgress?.GetValueOrDefault(_leftTeam), 10f);
+        float rightProgress = ProgressAt(_timeline.TeamProgress?.GetValueOrDefault(_rightTeam), 10f);
+        //positive crystal position is Astra's direction; each team pushes it away from its own side
+        float crystal = ProgressAt(_timeline.CrystalPosition, 10f);
+        if(_leftTeam != CrystallineConflictTeamName.Astra) crystal = -crystal;
+        bool hasProgress = _timeline.TeamProgress != null;
+
+        var gauge = _plugin.WindowManager.GetTextureHandle(GaugeTexture);
+        Vector2 Uv(float x, float y) => new(x / 1024f, y / 512f);
+
+        //bands
+        drawList.AddRectFilledMultiColor(origin, origin + new Vector2(bandWidth, rowHeight), Blue & 0x00FFFFFF, (Blue & 0x00FFFFFF) | 0xD0000000, (Blue & 0x00FFFFFF) | 0xD0000000, Blue & 0x00FFFFFF);
+        Vector2 rightOrigin = origin + new Vector2(bandWidth + plateWidth, 0);
+        drawList.AddRectFilledMultiColor(rightOrigin, rightOrigin + new Vector2(bandWidth, rowHeight), (Red & 0x00FFFFFF) | 0xD0000000, Red & 0x00FFFFFF, Red & 0x00FFFFFF, (Red & 0x00FFFFFF) | 0xD0000000);
+        //clock plate
+        Vector2 plateOrigin = origin + new Vector2(bandWidth, 0);
+        drawList.AddRectFilled(plateOrigin, plateOrigin + new Vector2(plateWidth, rowHeight), 0xC0101010);
+        drawList.AddImage(gauge, plateOrigin, plateOrigin + new Vector2(plateWidth, rowHeight), Uv(GaugePlate.X, GaugePlate.Y), Uv(GaugePlate.Z, GaugePlate.W), 0xFF606060);
+
+        void Text(string text, float x, uint color, bool rightAligned = false, bool centred = false) {
+            var textSize = ImGui.CalcTextSize(text);
+            Vector2 position = new(x, origin.Y + (rowHeight - textSize.Y) / 2f);
+            if(rightAligned) position.X -= textSize.X;
+            if(centred) position.X -= textSize.X / 2f;
+            drawList.AddText(position + new Vector2(1), 0xFF000000, text);
+            drawList.AddText(position, color, text);
+        }
+        Text(MatchHelper.GetTeamName(_leftTeam).ToUpperInvariant(), origin.X + 22f * scale, 0xFFFFFFFF);
+        if(hasProgress) Text($"{leftProgress:0.0}%", origin.X + bandWidth - 12f * scale, 0xFFFFFFFF, rightAligned: true);
+        Text(MatchHelper.GetTeamName(_rightTeam).ToUpperInvariant(), origin.X + width - 22f * scale, 0xFFFFFFFF, rightAligned: true);
+        if(hasProgress) Text($"{rightProgress:0.0}%", rightOrigin.X + 12f * scale, 0xFFFFFFFF);
+
+        float elapsed = _time - _matchStart;
+        bool overtime = elapsed > MatchSeconds;
+        int remaining = (int)MathF.Ceiling(MathF.Max(0, MatchSeconds - MathF.Max(0, elapsed)));
+        Text(overtime ? "OVERTIME" : $"{remaining / 60} : {remaining % 60:00}", origin.X + width / 2f, overtime ? 0xFF47B3FF : 0xFFFFFFFF, centred: true);
+
+        if(!hasProgress) return;
+        //track: the frame's pointed ends are kept unstretched
+        Vector2 trackOrigin = origin + new Vector2(0, rowHeight + 2f * scale);
+        float trackHeight = 24f * scale;
+        float cap = 30f;
+        float capWidth = cap * trackHeight / (GaugeFrame.W - GaugeFrame.Y);
+        Vector2 innerMin = trackOrigin + new Vector2(capWidth * 0.8f, trackHeight * 0.24f);
+        Vector2 innerMax = trackOrigin + new Vector2(width - capWidth * 0.8f, trackHeight * 0.76f);
+        float innerWidth = innerMax.X - innerMin.X;
+        float middle = innerMin.X + innerWidth / 2f;
+        drawList.AddRectFilled(innerMin, innerMax, 0xFF101010);
+        //the enemy's best progress runs toward your side, yours toward theirs
+        drawList.AddRectFilled(new(middle - innerWidth / 2f * Math.Clamp(rightProgress / 100f, 0, 1), innerMin.Y), new(middle, innerMax.Y), Red);
+        drawList.AddRectFilled(new(middle, innerMin.Y), new(middle + innerWidth / 2f * Math.Clamp(leftProgress / 100f, 0, 1), innerMax.Y), Blue);
+        drawList.AddLine(new(middle, innerMin.Y - 2f), new(middle, innerMax.Y + 2f), 0xB0FFFFFF);
+
+        drawList.AddImage(gauge, trackOrigin, trackOrigin + new Vector2(capWidth, trackHeight), Uv(GaugeFrame.X, GaugeFrame.Y), Uv(GaugeFrame.X + cap, GaugeFrame.W));
+        drawList.AddImage(gauge, trackOrigin + new Vector2(capWidth, 0), trackOrigin + new Vector2(width - capWidth, trackHeight), Uv(GaugeFrame.X + cap, GaugeFrame.Y), Uv(GaugeFrame.Z - cap, GaugeFrame.W));
+        drawList.AddImage(gauge, trackOrigin + new Vector2(width - capWidth, 0), trackOrigin + new Vector2(width, trackHeight), Uv(GaugeFrame.Z - cap, GaugeFrame.Y), Uv(GaugeFrame.Z, GaugeFrame.W));
+
+        void Diamond(float at, uint color, bool filled, float r) {
+            Vector2 c = new(innerMin.X + innerWidth * at, (innerMin.Y + innerMax.Y) / 2f);
+            Vector2 up = new(0, -r), right = new(r, 0);
+            if(filled) {
+                drawList.AddQuadFilled(c + up, c + right, c - up, c - right, color);
+                drawList.AddQuad(c + up, c + right, c - up, c - right, 0xFFFFFFFF, 1.5f);
+            } else {
+                drawList.AddQuadFilled(c + up, c + right, c - up, c - right, 0xFF111111);
+                drawList.AddQuad(c + up, c + right, c - up, c - right, color, 2f);
+            }
+        }
+        //checkpoints (approximate: halfway to each goal)
+        Diamond(0.25f, Blue, false, 6f * scale);
+        Diamond(0.75f, Red, false, 6f * scale);
+        Diamond(0.5f + Math.Clamp(crystal, -100f, 100f) / 200f, crystal >= 0 ? Blue : Red, true, 8f * scale);
+    }
+
+    private void DrawRoster(Vector2 size) {
+        using var child = ImRaii.Child("##replayRoster", size, false);
+        if(!child) return;
+        var drawList = ImGui.GetWindowDrawList();
+        float rowHeight = 34f * ImGuiHelpers.GlobalScale;
+        foreach(var track in _tracks) {
+            var state = StateOf(track);
+            var sample = state?.Sample ?? default;
+            bool dead = state == null || sample.Hp == 0;
+            var origin = ImGui.GetCursorScreenPos();
+            float width = ImGui.GetContentRegionAvail().X;
+            if(ImGui.InvisibleButton($"##roster{track.Alias.FullName}", new(width, rowHeight))) {
+                _selected = _selected == track ? null : track;
+            }
+            var teamColor = track.Friendly ? _plugin.Configuration.Colors.CCPlayerTeam : _plugin.Configuration.Colors.CCEnemyTeam;
+            var background = teamColor;
+            background.W = dead ? 0.12f : 0.3f;
+            drawList.AddRectFilled(origin, origin + new Vector2(width, rowHeight - 2f), ImGui.GetColorU32(background));
+            if(track == _selected) {
+                drawList.AddRect(origin, origin + new Vector2(width, rowHeight - 2f), ImGui.GetColorU32(_plugin.Configuration.Colors.CCLocalPlayer));
+            }
+            float iconSize = 22f * ImGuiHelpers.GlobalScale;
+            if(track.Job != null && TextureHelper.JobIcons.TryGetValue((Job)track.Job, out uint icon)) {
+                drawList.AddImage(_plugin.WindowManager.GetTextureHandle(icon), origin + new Vector2(3f, 4f), origin + new Vector2(3f + iconSize, 4f + iconSize), Vector2.Zero, Vector2.One, dead ? 0x80FFFFFF : 0xFFFFFFFF);
+            }
+            float left = origin.X + iconSize + 8f;
+            float right = origin.X + width - 4f;
+            uint textColor = track.Local ? ImGui.GetColorU32(_plugin.Configuration.Colors.CCLocalPlayer) : (dead ? 0xFF909090 : 0xFFFFFFFF);
+            drawList.AddText(new(left, origin.Y + 1f), textColor, track.Alias.Name);
+            string hpText = dead ? "KO" : $"{sample.Hp / 1000f:0.0}k";
+            drawList.AddText(new(right - ImGui.CalcTextSize(hpText).X, origin.Y + 1f), dead ? Red : 0xFFFFFFFF, hpText);
+            if(!dead && track.MaxHp > 0) {
+                float barTop = origin.Y + rowHeight - 13f * ImGuiHelpers.GlobalScale;
+                float barWidth = right - left;
+                drawList.AddRectFilled(new(left, barTop), new(right, barTop + 7f), 0xB0000000);
+                drawList.AddRectFilled(new(left, barTop), new(left + barWidth * Math.Clamp(sample.Hp / (float)track.MaxHp, 0, 1), barTop + 4.5f), ImGui.GetColorU32(teamColor));
+                if(sample.Shield > 0) {
+                    drawList.AddRectFilled(new(left, barTop), new(left + barWidth * Math.Clamp(sample.Shield / 100f, 0, 1), barTop + 1.5f), 0xFF7FE9FF);
+                }
+                drawList.AddRectFilled(new(left, barTop + 5f), new(left + barWidth * Math.Clamp(sample.Mp / 10000f, 0, 1), barTop + 7f), 0xFFC5D322);
+            }
+        }
+    }
+}
