@@ -280,6 +280,8 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             //defensive cooldowns and crowd control
             foreach(var keyAction in _timeline.KeyActions ?? []) {
                 if(string.IsNullOrEmpty(keyAction.Actor)) continue;
+                //anything pressed while waiting at the gates
+                if(Match.MatchStartTime != null && keyAction.Timestamp < Match.MatchStartTime) continue;
                 var action = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>(ClientLanguage.English).GetRowOrDefault(keyAction.ActionId);
                 if(action == null) continue;
                 _actionNames.TryAdd(action.Value.RowId, action.Value.Name.ToString());
