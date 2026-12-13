@@ -654,6 +654,14 @@ internal class ConfigWindow : Window {
                 _plugin.Configuration.Save();
             });
         }
+        bool enableReplayCC = _plugin.Configuration.EnableReplayCC ?? true;
+        if(ImGui.Checkbox("Crystalline Conflict Replay Recording", ref enableReplayCC)) {
+            _plugin.Configuration.EnableReplayCC = enableReplayCC;
+            _plugin.DataQueue.QueueDataOperation(() => {
+                _plugin.Configuration.Save();
+            });
+        }
+        ImGuiHelper.HelpMarker("Records where everyone is during a match so it can be played back from the match details. About 150 KB per match.");
         bool enableTimelineFL = _plugin.Configuration.EnableTimelineFL ?? true;
         if(ImGui.Checkbox("Frontline Timeline Tracking", ref enableTimelineFL)) {
             _plugin.Configuration.EnableTimelineFL = enableTimelineFL;
