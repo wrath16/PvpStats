@@ -119,13 +119,13 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
 
         switch(match.MatchType) {
             default:
-                _defaultScoreboardSize = new Vector2(700, 680);
+                _defaultScoreboardSize = new Vector2(860, 680);
                 _defaultGraphSize = new Vector2(975, 900);
                 _defaultTimelineSize = new Vector2(700, 680);
                 _defaultCastsSize = new Vector2(975, 900);
                 break;
             case CrystallineConflictMatchType.Ranked:
-                _defaultScoreboardSize = new Vector2(700, 700);
+                _defaultScoreboardSize = new Vector2(860, 700);
                 _defaultGraphSize = new Vector2(975, 920);
                 _defaultTimelineSize = new Vector2(700, 700);
                 _defaultCastsSize = new Vector2(975, 920);
