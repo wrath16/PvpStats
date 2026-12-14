@@ -30,6 +30,7 @@ public class Configuration : IPluginConfiguration {
     public bool EnableManualPlayerLinking { get; set; } = true;
     public bool LeftPlayerTeam { get; set; } = false;
     public bool? OrderFrontlineTeamsByPlacement { get; set; }
+    public bool? MitigationCountsShieldsCC { get; set; }
     public bool AnchorTeamNames { get; set; } = true;
     //public bool? JobIconCells { get; set; }
     public bool ResizeableMatchWindow { get; set; } = true;

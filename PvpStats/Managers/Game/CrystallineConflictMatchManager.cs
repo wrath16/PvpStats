@@ -1025,7 +1025,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
         }
     }
 
-    private void CreditMitigation(List<MitigationData.Share> shares) {
+    private void CreditMitigation(List<MitigationData.Share> shares, bool onShields = false) {
         var mitigation = _currentMatchTimeline?.PlayerMitigationAnalytics;
         if(mitigation == null) return;
         foreach(var share in shares) {
@@ -1036,6 +1036,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
             }
             analytics.Mitigated += share.Amount;
             analytics.Statuses[share.StatusId] = analytics.Statuses.GetValueOrDefault(share.StatusId) + share.Amount;
+            if(onShields) {
+                analytics.OnShields += share.Amount;
+                analytics.ShieldStatuses[share.StatusId] = analytics.ShieldStatuses.GetValueOrDefault(share.StatusId) + share.Amount;
+            }
         }
     }
 
@@ -1070,7 +1074,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
             return;
         }
         MitigationData.Split(absorbed, 0, targetEntityId, _targetMitigation, null, _mitigationShares);
-        CreditMitigation(_mitigationShares);
+        CreditMitigation(_mitigationShares, true);
     }
 
     private void UpdateShields(DateTime now) {

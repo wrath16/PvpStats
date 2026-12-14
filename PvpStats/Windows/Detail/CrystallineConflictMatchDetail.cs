@@ -65,6 +65,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     private static readonly uint ShieldEffectiveColumn = (uint)"ShieldEffective".GetHashCode();
     private Dictionary<string, MitigationAnalytics>? _mitigation;
     private readonly Dictionary<CrystallineConflictTeamName, double> _teamMitigation = [];
+    private readonly Dictionary<CrystallineConflictTeamName, double> _teamMitigationOnShields = [];
+    private bool _triggerScoreboardSort;
+    private bool MitigationCountsShields => Plugin.Configuration.MitigationCountsShieldsCC ?? true;
     private static readonly uint MitigatedColumn = (uint)"DamageMitigated".GetHashCode();
     private readonly Dictionary<KeyActionKind, bool> _keyActionFilters = new() {
         { KeyActionKind.Defensive, true },
@@ -191,6 +194,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 foreach(var player in Match.Players ?? []) {
                     if(player.Team is not { } team || !_mitigation.TryGetValue(player.Alias, out var playerMitigation)) continue;
                     _teamMitigation[team] = _teamMitigation.GetValueOrDefault(team) + playerMitigation.Mitigated;
+                    _teamMitigationOnShields[team] = _teamMitigationOnShields.GetValueOrDefault(team) + playerMitigation.OnShields;
                 }
             }
             _eventFilters = new() {
@@ -738,6 +742,18 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         ImGui.Checkbox("###showTeamRows", ref ShowTeamRows);
         ImGui.SameLine();
         ImGui.Text("Show team totals");
+        if(_mitigation != null) {
+            using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
+                ImGui.SameLine();
+            }
+            bool countShields = MitigationCountsShields;
+            if(ImGui.Checkbox("Shields in mitigated", ref countShields)) {
+                Plugin.Configuration.MitigationCountsShieldsCC = countShields;
+                _triggerScoreboardSort = true;
+                Plugin.DataQueue.QueueDataOperation(Plugin.Configuration.Save);
+            }
+            ImGuiHelper.HelpMarker("Damage Mitigated also counts hits a barrier absorbed: with 50% mitigation up, a barrier that soaked 5,000 stopped a 10,000 hit, so 5,000 was mitigated.\n\nUntick to count only damage that reached HP. Matches recorded before this option keep their old total.");
+        }
         using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
             ImGui.SameLine();
         }
@@ -829,9 +845,10 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
 
         //column sorting
         ImGuiTableSortSpecsPtr sortSpecs = ImGui.TableGetSortSpecs();
-        if(sortSpecs.SpecsDirty) {
+        if(sortSpecs.SpecsDirty || _triggerScoreboardSort) {
             ScoreboardSort(sortSpecs.Specs.ColumnUserID, sortSpecs.Specs.SortDirection);
             sortSpecs.SpecsDirty = false;
+            _triggerScoreboardSort = false;
         }
 
         if(ShowTeamRows && _teamScoreboard != null) {
@@ -872,7 +889,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                     ImGuiHelper.DrawNumericCell($"{teamShields?.Effective ?? 0:f0}", -11f);
                 }
                 if(ImGui.TableNextColumn() && _mitigation != null) {
-                    ImGuiHelper.DrawNumericCell($"{_teamMitigation.GetValueOrDefault(row.Key):f0}", -11f);
+                    ImGuiHelper.DrawNumericCell($"{TeamMitigated(row.Key):f0}", -11f);
                 }
                 if(ImGui.TableNextColumn()) {
                     ImGuiHelper.DrawNumericCell($"{ImGuiHelper.GetTimeSpanString(row.Value.TimeOnCrystal)}", -11f);
@@ -955,8 +972,8 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             }
             if(ImGui.TableNextColumn() && _mitigation != null) {
                 _mitigation.TryGetValue(row.Key, out var playerMitigation);
-                double mitigated = playerMitigation?.Mitigated ?? 0;
-                double teamMitigated = player?.Team is { } mitigationTeam ? _teamMitigation.GetValueOrDefault(mitigationTeam) : 0;
+                double mitigated = Mitigated(playerMitigation);
+                double teamMitigated = player?.Team is { } mitigationTeam ? TeamMitigated(mitigationTeam) : 0;
                 double share = teamMitigated > 0 ? mitigated / teamMitigated : 0;
                 ImGuiHelper.DrawNumericCell(ShowPercentages ? $"{share:P1}" : $"{mitigated:f0}", -11f, textColor);
                 DrawMitigationTooltip(playerMitigation);
@@ -982,13 +999,30 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         }
     }
 
+    private double Mitigated(MitigationAnalytics? mitigation) {
+        if(mitigation == null) return 0;
+        return MitigationCountsShields ? mitigation.Mitigated : Math.Max(0, mitigation.Mitigated - mitigation.OnShields);
+    }
+
+    private double TeamMitigated(CrystallineConflictTeamName team) {
+        double total = _teamMitigation.GetValueOrDefault(team);
+        return MitigationCountsShields ? total : Math.Max(0, total - _teamMitigationOnShields.GetValueOrDefault(team));
+    }
+
     private void DrawMitigationTooltip(MitigationAnalytics? mitigation) {
         if(mitigation == null || mitigation.Statuses.Count == 0 || !ImGui.IsItemHovered()) {
             return;
         }
+        bool countShields = MitigationCountsShields;
+        var statuses = mitigation.Statuses
+            .Select(x => (x.Key, Value: countShields ? x.Value : x.Value - mitigation.ShieldStatuses.GetValueOrDefault(x.Key)))
+            .Where(x => x.Value >= 0.5)
+            .OrderByDescending(x => x.Value)
+            .ToList();
+        if(statuses.Count == 0) return;
         using var tooltip = ImRaii.Tooltip();
         var statusSheet = Plugin.DataManager.GetExcelSheet<Status>();
-        foreach(var status in mitigation.Statuses.OrderByDescending(x => x.Value)) {
+        foreach(var status in statuses) {
             var name = statusSheet.GetRowOrDefault(status.Key)?.Name.ToString() ?? $"Status {status.Key}";
             ImGui.TextUnformatted($"{name}: {status.Value:f0}");
         }
@@ -2146,8 +2180,8 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         } else if(columnId == 2) {
             comparator = (r) => Match.Players.First(x => x.Alias.Equals(r.Key)).Job ?? 0;
         } else if(columnId == MitigatedColumn) {
-            comparator = (r) => _mitigation != null && _mitigation.TryGetValue(r.Key, out var mitigation) ? mitigation.Mitigated : 0d;
-            teamComparator = (r) => _teamMitigation.GetValueOrDefault(r.Key);
+            comparator = (r) => _mitigation != null && _mitigation.TryGetValue(r.Key, out var mitigation) ? Mitigated(mitigation) : 0d;
+            teamComparator = (r) => TeamMitigated(r.Key);
         } else if(columnId == ShieldGivenColumn || columnId == ShieldEffectiveColumn) {
             bool given = columnId == ShieldGivenColumn;
             comparator = (r) => _shields != null && _shields.TryGetValue(r.Key, out var shields) ? (given ? shields.Given : shields.Effective) : 0d;

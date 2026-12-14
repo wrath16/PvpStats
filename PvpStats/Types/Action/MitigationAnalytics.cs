@@ -13,4 +13,11 @@ public class MitigationAnalytics {
     public double Mitigated { get; set; }
     /// <summary>Per status id.</summary>
     public Dictionary<uint, double> Statuses { get; set; } = [];
+    /// <summary>
+    /// Of <see cref="Mitigated"/>, the part worked out from damage a barrier
+    /// absorbed rather than damage that reached HP.
+    /// </summary>
+    public double OnShields { get; set; }
+    /// <summary>Of <see cref="Statuses"/>, the same part per status id.</summary>
+    public Dictionary<uint, double> ShieldStatuses { get; set; } = [];
 }
