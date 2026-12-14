@@ -32,6 +32,10 @@ internal class ShieldTracker {
     //how long a rise waits for its status and vice versa
     private const double LinkWindow = 0.5;
     private const double Epsilon = 0.01;
+    //the gauge is in whole percent, so rises smaller than this are rounding
+    private const double Sliver = 1.0;
+    //how far apart a barrier being swapped out and its status going away can be seen
+    private const double ReplaceWindow = 1.0;
 
     private class Pool {
         public uint StatusId;
@@ -53,6 +57,10 @@ internal class ShieldTracker {
         public List<Pool> Pools = [];
         public Dictionary<(uint Id, uint Source), StatusState> Statuses = [];
         public List<(uint Id, uint Source, double Age)> Gains = [];
+        //barriers their owner just swapped for another: status -> seconds since
+        public Dictionary<uint, double> Replaced = [];
+        //what was counted as absorbed from barriers that broke, in case one turns out to have been swapped
+        public List<(uint StatusId, uint Giver, double Amount, double Age)> Breaks = [];
     }
 
     private readonly Func<uint, bool> _isBarrier;
@@ -71,6 +79,26 @@ internal class ShieldTracker {
     public void Reset() {
         _actors.Clear();
         _order = 0;
+    }
+
+    /// <summary>
+    /// The character swapped this barrier for another one (Tempera Coat recast
+    /// as Tempera Grassa). What was left of it was given up, not absorbed.
+    /// </summary>
+    public void Replaced(uint entityId, uint statusId) {
+        if(!_actors.TryGetValue(entityId, out var actor)) return;
+        actor.Replaced[statusId] = 0;
+        //its status may already have been seen going away and taken for a break
+        foreach(var pool in actor.Pools.Where(x => x.StatusId == statusId && x.Broken)) {
+            pool.Broken = false;
+            pool.Expired = true;
+        }
+        for(int i = actor.Breaks.Count - 1; i >= 0; i--) {
+            var broke = actor.Breaks[i];
+            if(broke.StatusId != statusId) continue;
+            OnAbsorbed?.Invoke(entityId, broke.Giver, broke.StatusId, -broke.Amount);
+            actor.Breaks.RemoveAt(i);
+        }
     }
 
     /// <param name="shieldPercentage">The game's shield gauge, 0-100.</param>
@@ -102,6 +130,17 @@ internal class ShieldTracker {
             if(gain.Age > LinkWindow) actor.Gains.RemoveAt(i);
             else actor.Gains[i] = gain;
         }
+        foreach(var statusId in actor.Replaced.Keys.ToList()) {
+            double age = actor.Replaced[statusId] + deltaSeconds;
+            if(age > ReplaceWindow) actor.Replaced.Remove(statusId);
+            else actor.Replaced[statusId] = age;
+        }
+        for(int i = actor.Breaks.Count - 1; i >= 0; i--) {
+            var broke = actor.Breaks[i];
+            broke.Age += deltaSeconds;
+            if(broke.Age > ReplaceWindow) actor.Breaks.RemoveAt(i);
+            else actor.Breaks[i] = broke;
+        }
         foreach(var pool in actor.Pools) {
             if(pool.Gone >= 0) pool.Gone += deltaSeconds;
             if(pool.Unexplained >= 0) pool.Unexplained += deltaSeconds;
@@ -124,6 +163,8 @@ internal class ShieldTracker {
             //a rise that showed up just before its status
             var waiting = actor.Pools.FirstOrDefault(x => x.Unexplained >= 0 && x.Unexplained <= LinkWindow);
             if(waiting != null) {
+                //a sliver is only the gauge's rounding; the barrier itself is still to come
+                if(waiting.Pct < Sliver) actor.Gains.Add((key.Id, key.Source, 0));
                 waiting.Unexplained = -1;
                 if(existing != null) {
                     existing.Pct += waiting.Pct;
@@ -173,7 +214,7 @@ internal class ShieldTracker {
             var pool = actor.Pools.FirstOrDefault(x => x.StatusId == key.Id && x.Giver == key.Source);
             if(pool == null) continue;
             pool.Gone = 0;
-            if(hp > 0 && previous.Remaining > ExpiryWindow) pool.Broken = true;
+            if(hp > 0 && previous.Remaining > ExpiryWindow && !actor.Replaced.ContainsKey(key.Id)) pool.Broken = true;
             else pool.Expired = true;
         }
         actor.Statuses = current;
@@ -226,6 +267,7 @@ internal class ShieldTracker {
                 pool.Pct -= use;
                 lost -= use;
                 Absorbed(pool, use);
+                if(count && pool.Broken) actor.Breaks.Add((pool.StatusId, pool.Giver, Hp(use), 0));
             }
             if(lost > Epsilon && hp > 0) Absorbed(null, lost);
         }
