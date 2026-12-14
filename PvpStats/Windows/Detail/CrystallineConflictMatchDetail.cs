@@ -65,9 +65,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     private static readonly uint ShieldEffectiveColumn = (uint)"ShieldEffective".GetHashCode();
     private Dictionary<string, MitigationAnalytics>? _mitigation;
     private readonly Dictionary<CrystallineConflictTeamName, double> _teamMitigation = [];
-    private readonly Dictionary<CrystallineConflictTeamName, double> _teamMitigationOnShields = [];
+    private readonly Dictionary<CrystallineConflictTeamName, double> _teamMitigationGuard = [];
     private bool _triggerScoreboardSort;
-    private bool MitigationCountsShields => Plugin.Configuration.MitigationCountsShieldsCC ?? true;
+    private bool MitigationCountsGuard => Plugin.Configuration.MitigationCountsGuardCC ?? true;
     private static readonly uint MitigatedColumn = (uint)"DamageMitigated".GetHashCode();
     private readonly Dictionary<KeyActionKind, bool> _keyActionFilters = new() {
         { KeyActionKind.Defensive, true },
@@ -194,7 +194,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 foreach(var player in Match.Players ?? []) {
                     if(player.Team is not { } team || !_mitigation.TryGetValue(player.Alias, out var playerMitigation)) continue;
                     _teamMitigation[team] = _teamMitigation.GetValueOrDefault(team) + playerMitigation.Mitigated;
-                    _teamMitigationOnShields[team] = _teamMitigationOnShields.GetValueOrDefault(team) + playerMitigation.OnShields;
+                    _teamMitigationGuard[team] = _teamMitigationGuard.GetValueOrDefault(team) + MitigationData.GuardShare(playerMitigation.Statuses);
                 }
             }
             _eventFilters = new() {
@@ -746,13 +746,13 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
                 ImGui.SameLine();
             }
-            bool countShields = MitigationCountsShields;
-            if(ImGui.Checkbox("Shields in mitigated", ref countShields)) {
-                Plugin.Configuration.MitigationCountsShieldsCC = countShields;
+            bool countGuard = MitigationCountsGuard;
+            if(ImGui.Checkbox("Guard in mitigated", ref countGuard)) {
+                Plugin.Configuration.MitigationCountsGuardCC = countGuard;
                 _triggerScoreboardSort = true;
                 Plugin.DataQueue.QueueDataOperation(Plugin.Configuration.Save);
             }
-            ImGuiHelper.HelpMarker("Damage Mitigated also counts hits a barrier absorbed: with 50% mitigation up, a barrier that soaked 5,000 stopped a 10,000 hit, so 5,000 was mitigated.\n\nUntick to count only damage that reached HP. Matches recorded before this option keep their old total.");
+            ImGuiHelper.HelpMarker("Every job has Guard. Untick to leave what Guard prevented out of Damage Mitigated.");
         }
         using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
             ImGui.SameLine();
@@ -1001,21 +1001,22 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
 
     private double Mitigated(MitigationAnalytics? mitigation) {
         if(mitigation == null) return 0;
-        return MitigationCountsShields ? mitigation.Mitigated : Math.Max(0, mitigation.Mitigated - mitigation.OnShields);
+        return MitigationCountsGuard ? mitigation.Mitigated : Math.Max(0, mitigation.Mitigated - MitigationData.GuardShare(mitigation.Statuses));
     }
 
     private double TeamMitigated(CrystallineConflictTeamName team) {
         double total = _teamMitigation.GetValueOrDefault(team);
-        return MitigationCountsShields ? total : Math.Max(0, total - _teamMitigationOnShields.GetValueOrDefault(team));
+        return MitigationCountsGuard ? total : Math.Max(0, total - _teamMitigationGuard.GetValueOrDefault(team));
     }
 
     private void DrawMitigationTooltip(MitigationAnalytics? mitigation) {
         if(mitigation == null || mitigation.Statuses.Count == 0 || !ImGui.IsItemHovered()) {
             return;
         }
-        bool countShields = MitigationCountsShields;
+        bool countGuard = MitigationCountsGuard;
         var statuses = mitigation.Statuses
-            .Select(x => (x.Key, Value: countShields ? x.Value : x.Value - mitigation.ShieldStatuses.GetValueOrDefault(x.Key)))
+            .Where(x => countGuard || (x.Key != MitigationData.Guard && x.Key != MitigationData.GuardHalved))
+            .Select(x => (x.Key, x.Value))
             .Where(x => x.Value >= 0.5)
             .OrderByDescending(x => x.Value)
             .ToList();

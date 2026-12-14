@@ -20,6 +20,12 @@ public static class MitigationData {
     public readonly record struct Share(uint Source, uint StatusId, double Amount);
 
     public const uint Guard = 3054;
+    /// <summary>Guard while Shield Smite or Chain Stratagem has halved it.</summary>
+    public const uint GuardHalved = 3673;
+
+    /// <summary>What Guard, in either form, prevented.</summary>
+    public static double GuardShare(IReadOnlyDictionary<uint, double> statuses)
+        => statuses.GetValueOrDefault(Guard) + statuses.GetValueOrDefault(GuardHalved);
 
     /// <summary>
     /// A hit this large on a guarding player ignored Guard (Enchanted Riposte,
@@ -31,7 +37,7 @@ public static class MitigationData {
     public static readonly IReadOnlyDictionary<uint, Entry> Statuses = new Dictionary<uint, Entry> {
         //damage taken down, on the player being hit
         { Guard, new(0.99) },
-        { 3673, new(0.50) }, //Guard halved by Shield Smite or Chain Stratagem
+        { GuardHalved, new(0.50) },
         { 2282, new(0.08) }, //Embolden
         { 1452, new(0.10) }, //Lady of Crowns
         { 4320, new(0.50) }, //Forte
