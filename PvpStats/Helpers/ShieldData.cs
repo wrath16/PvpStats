@@ -18,6 +18,15 @@ internal static partial class ShieldData {
         { 3111, 3110 }, //Haimatinon -> Haima
     };
 
+    /// <summary>
+    /// Action -> the barrier its user gives up by using it. Tempera Grassa
+    /// takes Tempera Coat off the Pictomancer and shares a smaller barrier
+    /// with the party instead; the rest of the Coat is not absorbed damage.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<uint, uint> ReplacedByAction = new Dictionary<uint, uint> {
+        { 39212, 4114 }, //Tempera Grassa -> Tempera Coat
+    };
+
     //Which barrier a hit eats first when a player has several, highest priority
     //first. They are not used in the order they were applied: like PvE, each
     //has a fixed place in the queue. This order was measured from combat logs,

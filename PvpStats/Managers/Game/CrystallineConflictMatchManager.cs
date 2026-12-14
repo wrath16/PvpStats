@@ -339,6 +339,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 }
             }
 
+            if(actor is IPlayerCharacter && !isPet && ShieldData.ReplacedByAction.TryGetValue(actionId, out uint replacedBarrier)) {
+                _shieldTracker.Replaced(actor.EntityId, replacedBarrier);
+            }
+
             string? actorWorld = null;
             PlayerAlias? actorAlias = null;
             ActionEvent? actionEvent = null;
