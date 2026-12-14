@@ -34,6 +34,27 @@ public static class MitigationData {
     /// </summary>
     public const uint GuardIgnoredAbove = 1200;
 
+    /// <summary>
+    /// Statuses that nullify hits outright instead of reducing them. Mesotes
+    /// (Sage's limit break) does it for allies in the circle against enemies
+    /// who are not under its Lype. Such a hit arrives marked as nullified with
+    /// no damage, so what it would have done is taken from
+    /// <see cref="TypicalDamageData"/>.
+    /// </summary>
+    public static readonly IReadOnlySet<uint> Nullifying = new HashSet<uint> {
+        3119, //Mesotes
+    };
+
+    /// <summary>
+    /// Whether a damage effect was nullified by an invulnerability: no damage,
+    /// and the game's marker for it. A hit a barrier soaked whole, or one that
+    /// Guard cut, also reads zero but is marked differently.
+    /// </summary>
+    public static bool IsNullified(byte param0, uint amount) => amount == 0 && (param0 & 0x0F) == 0x01;
+
+    /// <summary>Whether a damage effect landed with nothing odd about it, for learning what an action usually does.</summary>
+    public static bool IsPlainHit(byte param0, uint amount) => amount > 0 && (param0 & 0x0F) == 0;
+
     public static readonly IReadOnlyDictionary<uint, Entry> Statuses = new Dictionary<uint, Entry> {
         //damage taken down, on the player being hit
         { Guard, new(0.99) },

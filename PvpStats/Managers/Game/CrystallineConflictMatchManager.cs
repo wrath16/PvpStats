@@ -54,6 +54,8 @@ internal class CrystallineConflictMatchManager : IDisposable {
     private readonly List<MitigationData.StatusOn> _targetMitigation = [];
     private readonly List<MitigationData.StatusOn> _attackerMitigation = [];
     private readonly List<MitigationData.Share> _mitigationShares = [];
+    //action -> damage and hits seen this match, for actions the typical damage table lacks
+    private readonly Dictionary<uint, (double Damage, int Hits)> _seenDamage = [];
 
     private delegate void CCMatchEnd101Delegate(IntPtr p1, IntPtr p2, IntPtr p3, uint p4);
     [Signature("40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 ?? ?? ?? ?? 0F B6 42", DetourName = nameof(CCMatchEnd101Detour))]
@@ -193,6 +195,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 _currentMatchTimeline.PlayerMedkitAnalytics = new();
                 _currentMatchTimeline.PlayerShieldAnalytics = new();
                 _currentMatchTimeline.PlayerMitigationAnalytics = new();
+                _seenDamage.Clear();
                 _currentMatchTimeline.PlayerTargetedStatusAnalytics = new();
                 _currentMatchTimeline.NameIdTargetedStatusAnalytics = new();
             }
@@ -389,6 +392,8 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 PlayerAlias? targetAlias = null;
                 var targetSnapshot = new BattleCharaSnapshot(target as IBattleChara);
                 uint targetDamage = 0;
+                uint plainDamage = 0;
+                int nullifiedHits = 0;
                 uint controlStatus = 0;
                 bool displaced = false;
 
@@ -464,6 +469,11 @@ internal class CrystallineConflictMatchManager : IDisposable {
                             } else {
                                 actionAnalytics.Damage += amount;
                                 targetDamage += amount;
+                                if(MitigationData.IsNullified(actionEffect.Param0, amount)) {
+                                    nullifiedHits++;
+                                } else if(MitigationData.IsPlainHit(actionEffect.Param0, amount)) {
+                                    plainDamage += amount;
+                                }
                             }
                             break;
                         case ActionEffectType.Heal:
@@ -516,6 +526,14 @@ internal class CrystallineConflictMatchManager : IDisposable {
 
                 if(targetDamage > 0 && target is IPlayerCharacter && target.EntityId != actor.EntityId) {
                     AddMitigation(actor, isPet, (IBattleChara)target, targetDamage);
+                }
+                if(target is IPlayerCharacter && target.EntityId != actor.EntityId) {
+                    if(nullifiedHits > 0) {
+                        AddNullifiedMitigation((IBattleChara)target, actionId);
+                    } else if(plainDamage > 0 && plainDamage == targetDamage) {
+                        var seen = _seenDamage.GetValueOrDefault(actionId);
+                        _seenDamage[actionId] = (seen.Damage + plainDamage, seen.Hits + 1);
+                    }
                 }
                 if(actorAlias != null && targetAlias != null && !isPet && target.EntityId != actor.EntityId) {
                     if(KeyActionData.Defensives.Contains(actionId)) {
@@ -1055,6 +1073,28 @@ internal class CrystallineConflictMatchManager : IDisposable {
         }
         MitigationData.Split(damage, ResolvePlayerSource(attacker.EntityId), target.EntityId, _targetMitigation, onAttacker, _mitigationShares);
         CreditMitigation(_mitigationShares);
+    }
+
+    //a hit an invulnerability nullified carries no damage, so it is valued at what the action usually does
+    private void AddNullifiedMitigation(IBattleChara target, uint actionId) {
+        if(_currentMatchTimeline?.PlayerMitigationAnalytics == null || _scoreboardPayloadReceived) {
+            return;
+        }
+        double typical;
+        if(TypicalDamageData.Actions.TryGetValue(actionId, out uint known)) {
+            typical = known;
+        } else if(_seenDamage.TryGetValue(actionId, out var seen) && seen.Hits > 0) {
+            typical = seen.Damage / seen.Hits;
+        } else {
+            return;
+        }
+        foreach(var status in target.StatusList) {
+            if(!MitigationData.Nullifying.Contains(status.StatusId)) continue;
+            _mitigationShares.Clear();
+            _mitigationShares.Add(new(ResolvePlayerSource(status.SourceId), status.StatusId, typical));
+            CreditMitigation(_mitigationShares);
+            return;
+        }
     }
 
     //damage a barrier soaked never shows up as a hit, but was cut by the same statuses first
