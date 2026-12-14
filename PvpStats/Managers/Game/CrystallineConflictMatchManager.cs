@@ -195,6 +195,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 _currentMatchTimeline.PlayerMedkitAnalytics = new();
                 _currentMatchTimeline.PlayerShieldAnalytics = new();
                 _currentMatchTimeline.PlayerMitigationAnalytics = new();
+                _currentMatchTimeline.PlayerHealingAnalytics = new();
                 _seenDamage.Clear();
                 _currentMatchTimeline.PlayerTargetedStatusAnalytics = new();
                 _currentMatchTimeline.NameIdTargetedStatusAnalytics = new();
@@ -486,6 +487,11 @@ internal class CrystallineConflictMatchManager : IDisposable {
                             } else {
                                 actionAnalytics.Heal += amount;
                             }
+                            if(isReflected && amount == HealingData.SacredClaimHeal && HasStatus(target, HealingData.SacredClaim)) {
+                                AddHealing(target.EntityId, HealingData.SacredClaim + HealingData.StatusOffset, amount);
+                            } else {
+                                AddHealing(casterEntityId, actionId, amount);
+                            }
                             break;
                         case ActionEffectType.MpGain:
                             if(isReflected) {
@@ -636,6 +642,14 @@ internal class CrystallineConflictMatchManager : IDisposable {
                     _ => "???"
                 };
                 Plugin.Log2.Debug($"{source?.Name} to {target?.Name} {effect} {status.Name} {amount}");
+            }
+
+            if(enum1 == 0x4 && amount > 0) {
+                if(statusId == 0) {
+                    AddTickHealing(target, amount);
+                } else if(statusId != HealingData.SoleSurvivor) {
+                    AddHealing(sourceEntityId, statusId + HealingData.StatusOffset, amount);
+                }
             }
 
             if(statusId != 0) {
@@ -1073,6 +1087,50 @@ internal class CrystallineConflictMatchManager : IDisposable {
         }
         MitigationData.Split(damage, ResolvePlayerSource(attacker.EntityId), target.EntityId, _targetMitigation, onAttacker, _mitigationShares);
         CreditMitigation(_mitigationShares);
+    }
+
+    private static bool HasStatus(IGameObject? obj, uint statusId) {
+        if(obj is not IBattleChara chara) return false;
+        foreach(var status in chara.StatusList) {
+            if(status.StatusId == statusId) return true;
+        }
+        return false;
+    }
+
+    //HP restored by an action or status, for the player it counts for on the scoreboard
+    private void AddHealing(uint sourceEntityId, uint sourceKey, double amount) {
+        var healing = _currentMatchTimeline?.PlayerHealingAnalytics;
+        if(healing == null || _scoreboardPayloadReceived || amount <= 0) {
+            return;
+        }
+        if(!_shieldAliases.TryGetValue(ResolvePlayerSource(sourceEntityId), out var alias)) {
+            return;
+        }
+        if(!healing.TryGetValue(alias, out var analytics)) {
+            analytics = new();
+            healing[alias] = analytics;
+        }
+        analytics.Healed += amount;
+        analytics.Sources[sourceKey] = analytics.Sources.GetValueOrDefault(sourceKey) + amount;
+    }
+
+    //the shared heal-over-time tick has no source, so it is split between the statuses that cause it
+    private void AddTickHealing(IGameObject? target, double amount) {
+        if(_currentMatchTimeline?.PlayerHealingAnalytics == null || target is not IBattleChara chara) {
+            return;
+        }
+        double weight = 0;
+        foreach(var status in chara.StatusList) {
+            weight += HealingData.Ticks.GetValueOrDefault(status.StatusId);
+        }
+        if(weight <= 0) {
+            return;
+        }
+        foreach(var status in chara.StatusList) {
+            if(HealingData.Ticks.TryGetValue(status.StatusId, out double usual)) {
+                AddHealing(status.SourceId, status.StatusId + HealingData.StatusOffset, amount * usual / weight);
+            }
+        }
     }
 
     //a hit an invulnerability nullified carries no damage, so it is valued at what the action usually does

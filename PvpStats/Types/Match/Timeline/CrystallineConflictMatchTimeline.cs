@@ -43,6 +43,8 @@ internal class CrystallineConflictMatchTimeline : PvpMatchTimeline {
     public Dictionary<string, ShieldAnalytics>? PlayerShieldAnalytics { get; set; }
     //player -> damage their mitigation prevented
     public Dictionary<string, MitigationAnalytics>? PlayerMitigationAnalytics { get; set; }
+    //player -> where their HP restored came from
+    public Dictionary<string, HealingAnalytics>? PlayerHealingAnalytics { get; set; }
 
     public CrystallineConflictMatchTimeline() : base() {
 
