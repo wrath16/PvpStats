@@ -11,4 +11,6 @@ public class HealingAnalytics {
     public double Healed { get; set; }
     /// <summary>Per action id, or status id plus <see cref="Helpers.HealingData.StatusOffset"/>.</summary>
     public Dictionary<uint, double> Sources { get; set; } = [];
+    /// <summary>The same without overheal. Null for matches recorded before this was tracked.</summary>
+    public Dictionary<uint, double>? EffectiveSources { get; set; }
 }

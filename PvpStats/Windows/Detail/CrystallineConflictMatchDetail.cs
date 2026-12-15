@@ -74,6 +74,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     //every job has Recuperate and Standard-issue Elixir, so they can be left out of HP Restored
     private bool HealingCountsRecuperate => Plugin.Configuration.HealingCountsRecuperateCC ?? true;
     private static readonly uint HPRestoredColumn = (uint)"HPRestored".GetHashCode();
+    private static readonly uint HPEffectiveColumn = (uint)"HPRestoredEffective".GetHashCode();
+    //matches recorded before overheal was tracked have no effective healing
+    private bool _hasEffectiveHealing;
     private readonly Dictionary<KeyActionKind, bool> _keyActionFilters = new() {
         { KeyActionKind.Defensive, true },
         { KeyActionKind.CrowdControl, false },
@@ -204,6 +207,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             }
             _healing = _timeline.PlayerHealingAnalytics;
             if(_healing != null) {
+                _hasEffectiveHealing = _healing.Values.Any(x => x.EffectiveSources != null);
                 foreach(var player in Match.Players ?? []) {
                     if(player.Team is not { } team || !_healing.TryGetValue(player.Alias, out var playerHealing)) continue;
                     _teamRecuperate[team] = _teamRecuperate.GetValueOrDefault(team) + HealingData.CommonShare(playerHealing.Sources);
@@ -776,7 +780,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 _triggerScoreboardSort = true;
                 Plugin.DataQueue.QueueDataOperation(Plugin.Configuration.Save);
             }
-            ImGuiHelper.HelpMarker("Every job has Recuperate and Standard-issue Elixir. Untick to leave what those two restored out of HP Restored.\n\nHover a player's HP Restored to see where it came from.");
+            ImGuiHelper.HelpMarker("Every job has Recuperate and Standard-issue Elixir. Untick to leave what those two restored out of HP Restored and Effective HP Restored.\n\nHover a player's HP Restored to see where it came from.");
         }
         using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
             ImGui.SameLine();
@@ -787,7 +791,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         if(Plugin.Configuration.StretchScoreboardColumns ?? false) {
             tableFlags -= ImGuiTableFlags.ScrollX;
         }
-        using var table = ImRaii.Table($"postmatchplayers##{Match.Id}", 18, tableFlags);
+        using var table = ImRaii.Table($"postmatchplayers##{Match.Id}", 19, tableFlags);
         if(!table) return;
         var widthStyle = Plugin.Configuration.StretchScoreboardColumns ?? false ? ImGuiTableColumnFlags.WidthStretch : ImGuiTableColumnFlags.WidthFixed;
         ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch, ImGuiHelpers.GlobalScale * 100f, 0);
@@ -799,6 +803,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         ImGui.TableSetupColumn("Damage Dealt", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)"DamageDealt".GetHashCode());
         ImGui.TableSetupColumn("Damage Taken", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)"DamageTaken".GetHashCode());
         ImGui.TableSetupColumn("HP Restored", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)"HPRestored".GetHashCode());
+        ImGui.TableSetupColumn("Effective HP Restored", widthStyle, ImGuiHelpers.GlobalScale * 80f, HPEffectiveColumn);
         ImGui.TableSetupColumn("Total Shielding", widthStyle, ImGuiHelpers.GlobalScale * 70f, ShieldGivenColumn);
         ImGui.TableSetupColumn("Effective Shielding", widthStyle, ImGuiHelpers.GlobalScale * 70f, ShieldEffectiveColumn);
         ImGui.TableSetupColumn("Damage Mitigated", widthStyle, ImGuiHelpers.GlobalScale * 70f, MitigatedColumn);
@@ -835,6 +840,10 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         }
         if(ImGui.TableNextColumn()) {
             ImGuiHelper.DrawTableHeader("HP\nRestored");
+        }
+        if(ImGui.TableNextColumn()) {
+            ImGuiHelper.DrawTableHeader("Effective HP\nRestored");
+            ImGuiHelper.WrappedTooltip("HP Restored without the overheal: each heal counts only for the HP its target was missing.\n\nGoes by the HP your client had for the target when the heal landed, so it can be off by a few percent.");
         }
         if(ImGui.TableNextColumn()) {
             ImGuiHelper.DrawTableHeader("Total\nShielding");
@@ -904,6 +913,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 }
                 if(ImGui.TableNextColumn()) {
                     ImGuiHelper.DrawNumericCell($"{TeamRestored(row.Key, row.Value.HPRestored):f0}", -11f);
+                }
+                if(ImGui.TableNextColumn() && _hasEffectiveHealing) {
+                    ImGuiHelper.DrawNumericCell($"{TeamEffectiveHealing(row.Key):f0}", -11f);
                 }
                 _teamShields.TryGetValue(row.Key, out var teamShields);
                 if(ImGui.TableNextColumn() && _shields != null) {
@@ -989,6 +1001,13 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 }
                 DrawHealingTooltip(playerHealing, row.Value.HPRestored);
             }
+            if(ImGui.TableNextColumn() && _hasEffectiveHealing) {
+                double effective = HealingData.Effective(playerHealing?.EffectiveSources, HealingCountsRecuperate);
+                double teamEffective = player?.Team is { } effectiveTeam ? TeamEffectiveHealing(effectiveTeam) : 0;
+                double share = teamEffective > 0 ? effective / teamEffective : 0;
+                ImGuiHelper.DrawNumericCell(ShowPercentages ? $"{share:P1}" : $"{effective:f0}", -11f, textColor);
+                DrawEffectiveHealingTooltip(playerHealing);
+            }
             ShieldAnalytics? playerShields = null;
             _shields?.TryGetValue(row.Key, out playerShields);
             ShieldAnalytics? playerTeamShields = null;
@@ -1044,6 +1063,12 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         return Math.Max(0, hpRestored - _teamRecuperate.GetValueOrDefault(team));
     }
 
+    private double TeamEffectiveHealing(CrystallineConflictTeamName team) {
+        if(_healing == null) return 0;
+        return (Match.Players ?? []).Where(x => x.Team == team)
+            .Sum(x => HealingData.Effective(_healing.GetValueOrDefault(x.Alias)?.EffectiveSources, HealingCountsRecuperate));
+    }
+
     private static double PerLife(double perLife, long hpRestored, double restored) {
         return hpRestored > 0 ? perLife * restored / hpRestored : perLife;
     }
@@ -1063,20 +1088,35 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         double other = hpRestored - healing.Healed;
         if(sources.Count == 0 && other < 1) return;
         using var tooltip = ImRaii.Tooltip();
-        var statusSheet = Plugin.DataManager.GetExcelSheet<Status>();
-        var actionSheet = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>();
         foreach(var source in sources) {
-            string name;
-            if(source.Key >= HealingData.StatusOffset) {
-                uint statusId = source.Key - HealingData.StatusOffset;
-                name = statusSheet.GetRowOrDefault(statusId)?.Name.ToString() ?? $"Status {statusId}";
-            } else {
-                name = actionSheet.GetRowOrDefault(source.Key)?.Name.ToString() ?? $"Action {source.Key}";
-            }
-            ImGui.TextUnformatted($"{name}: {source.Value:f0}");
+            ImGui.TextUnformatted($"{HealingSourceName(source.Key)}: {source.Value:f0}");
         }
         if(other >= 1) {
             ImGui.TextUnformatted($"Other: {other:f0}");
+        }
+    }
+
+    private string HealingSourceName(uint key) {
+        if(key >= HealingData.StatusOffset) {
+            uint statusId = key - HealingData.StatusOffset;
+            return Plugin.DataManager.GetExcelSheet<Status>().GetRowOrDefault(statusId)?.Name.ToString() ?? $"Status {statusId}";
+        }
+        return Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>().GetRowOrDefault(key)?.Name.ToString() ?? $"Action {key}";
+    }
+
+    private void DrawEffectiveHealingTooltip(HealingAnalytics? healing) {
+        if(healing?.EffectiveSources == null || !ImGui.IsItemHovered()) {
+            return;
+        }
+        bool countRecuperate = HealingCountsRecuperate;
+        var sources = healing.EffectiveSources
+            .Where(x => countRecuperate || !HealingData.IsCommon(x.Key))
+            .OrderByDescending(x => x.Value)
+            .ToList();
+        if(sources.Count == 0) return;
+        using var tooltip = ImRaii.Tooltip();
+        foreach(var source in sources) {
+            ImGui.TextUnformatted($"{HealingSourceName(source.Key)}: {source.Value:f0} of {healing.Sources.GetValueOrDefault(source.Key):f0}");
         }
     }
 
@@ -2264,6 +2304,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         } else if(columnId == HPRestoredColumn && _healing != null && !HealingCountsRecuperate) {
             comparator = (r) => Restored(_healing.GetValueOrDefault(r.Key), r.Value.HPRestored);
             teamComparator = (r) => TeamRestored(r.Key, r.Value.HPRestored);
+        } else if(columnId == HPEffectiveColumn) {
+            comparator = (r) => HealingData.Effective(_healing?.GetValueOrDefault(r.Key)?.EffectiveSources, HealingCountsRecuperate);
+            teamComparator = (r) => TeamEffectiveHealing(r.Key);
         } else if(columnId == MitigatedColumn) {
             comparator = (r) => _mitigation != null && _mitigation.TryGetValue(r.Key, out var mitigation) ? Mitigated(mitigation) : 0d;
             teamComparator = (r) => TeamMitigated(r.Key);

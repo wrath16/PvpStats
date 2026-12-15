@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace PvpStats.Helpers;
 
@@ -17,6 +18,10 @@ public static class HealingData {
     /// <summary>What Recuperate and Standard-issue Elixir restored.</summary>
     public static double CommonShare(IReadOnlyDictionary<uint, double> sources)
         => sources.GetValueOrDefault(Recuperate) + sources.GetValueOrDefault(Elixir);
+
+    /// <summary>HP restored without overheal, with or without those two.</summary>
+    public static double Effective(IReadOnlyDictionary<uint, double>? sources, bool countCommon)
+        => sources == null ? 0 : sources.Where(x => countCommon || !IsCommon(x.Key)).Sum(x => x.Value);
 
     /// <summary>The heal a hit on a claimed player gives back counts for the claimed player, not the Paladin or the attacker.</summary>
     public const uint SacredClaim = 3025;
