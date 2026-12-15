@@ -8,8 +8,15 @@ namespace PvpStats.Helpers;
 /// overheal included, for whoever cast it, with the exceptions below.
 /// </summary>
 public static class HealingData {
-    /// <summary>Every job has it.</summary>
+    /// <summary>Every job has these two, so the scoreboard can leave them out of HP Restored.</summary>
     public const uint Recuperate = 29711;
+    public const uint Elixir = 29055;
+
+    public static bool IsCommon(uint sourceKey) => sourceKey == Recuperate || sourceKey == Elixir;
+
+    /// <summary>What Recuperate and Standard-issue Elixir restored.</summary>
+    public static double CommonShare(IReadOnlyDictionary<uint, double> sources)
+        => sources.GetValueOrDefault(Recuperate) + sources.GetValueOrDefault(Elixir);
 
     /// <summary>The heal a hit on a claimed player gives back counts for the claimed player, not the Paladin or the attacker.</summary>
     public const uint SacredClaim = 3025;

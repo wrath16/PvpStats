@@ -71,7 +71,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     private static readonly uint MitigatedColumn = (uint)"DamageMitigated".GetHashCode();
     private Dictionary<string, HealingAnalytics>? _healing;
     private readonly Dictionary<CrystallineConflictTeamName, double> _teamRecuperate = [];
-    //every job has Recuperate, so it can be left out of HP Restored
+    //every job has Recuperate and Standard-issue Elixir, so they can be left out of HP Restored
     private bool HealingCountsRecuperate => Plugin.Configuration.HealingCountsRecuperateCC ?? true;
     private static readonly uint HPRestoredColumn = (uint)"HPRestored".GetHashCode();
     private readonly Dictionary<KeyActionKind, bool> _keyActionFilters = new() {
@@ -206,7 +206,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             if(_healing != null) {
                 foreach(var player in Match.Players ?? []) {
                     if(player.Team is not { } team || !_healing.TryGetValue(player.Alias, out var playerHealing)) continue;
-                    _teamRecuperate[team] = _teamRecuperate.GetValueOrDefault(team) + playerHealing.Sources.GetValueOrDefault(HealingData.Recuperate);
+                    _teamRecuperate[team] = _teamRecuperate.GetValueOrDefault(team) + HealingData.CommonShare(playerHealing.Sources);
                 }
             }
             _eventFilters = new() {
@@ -776,7 +776,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 _triggerScoreboardSort = true;
                 Plugin.DataQueue.QueueDataOperation(Plugin.Configuration.Save);
             }
-            ImGuiHelper.HelpMarker("Every job has Recuperate. Untick to leave what Recuperate restored out of HP Restored.\n\nHover a player's HP Restored to see where it came from.");
+            ImGuiHelper.HelpMarker("Every job has Recuperate and Standard-issue Elixir. Untick to leave what those two restored out of HP Restored.\n\nHover a player's HP Restored to see where it came from.");
         }
         using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
             ImGui.SameLine();
@@ -1036,7 +1036,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
 
     private double Restored(HealingAnalytics? healing, long hpRestored) {
         if(healing == null || HealingCountsRecuperate) return hpRestored;
-        return Math.Max(0, hpRestored - healing.Sources.GetValueOrDefault(HealingData.Recuperate));
+        return Math.Max(0, hpRestored - HealingData.CommonShare(healing.Sources));
     }
 
     private double TeamRestored(CrystallineConflictTeamName team, long hpRestored) {
@@ -1054,7 +1054,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         }
         bool countRecuperate = HealingCountsRecuperate;
         var sources = healing.Sources
-            .Where(x => countRecuperate || x.Key != HealingData.Recuperate)
+            .Where(x => countRecuperate || !HealingData.IsCommon(x.Key))
             .Select(x => (x.Key, x.Value))
             .Where(x => x.Value >= 0.5)
             .OrderByDescending(x => x.Value)
