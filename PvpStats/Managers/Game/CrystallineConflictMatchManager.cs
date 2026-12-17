@@ -49,6 +49,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
     //entity id -> alias, as players can leave the object table
     private Dictionary<uint, string> _playerAliases = [];
     private DateTime _lastShieldUpdate = DateTime.UtcNow;
+    //for the whole match: set once anyone is seen without Invincibility, reset when the next match starts
     private bool _gatesOpen;
 
     private delegate void CCMatchEnd101Delegate(IntPtr p1, IntPtr p2, IntPtr p3, uint p4);
@@ -958,7 +959,8 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 }
                 statuses.Add(new(status.StatusId, source, status.RemainingTime, status.Param));
             }
-            //barriers put up while waiting at the gates do not count
+            //barriers put up while waiting at the gates do not count. everyone has Invincibility until then;
+            //getting it again on a respawn does not close the gates, so barriers cast from the spawn platform count
             if(!invincible) _gatesOpen = true;
             _shieldTracker.Update(pc.EntityId, pc.MaxHp, pc.CurrentHp, pc.ShieldPercentage, statuses, delta, _gatesOpen && !completed);
         }
