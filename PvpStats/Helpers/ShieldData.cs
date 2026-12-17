@@ -1,6 +1,8 @@
 using Dalamud.Plugin.Services;
 using Lumina.Excel.Sheets;
+using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace PvpStats.Helpers;
@@ -74,15 +76,10 @@ internal static partial class ShieldData {
         3186, //Huton
     ];
 
-    public static readonly IReadOnlyDictionary<uint, int> Priority = BuildPriority();
+    //status id -> place in the order above
+    public static readonly IReadOnlyDictionary<uint, int> Priority = PriorityOrder.Select((item, i) => (item, i))
+         .ToFrozenDictionary(x => x.item, x => x.i);
 
-    private static Dictionary<uint, int> BuildPriority() {
-        Dictionary<uint, int> priority = [];
-        for(int i = 0; i < PriorityOrder.Length; i++) {
-            priority[PriorityOrder[i]] = i;
-        }
-        return priority;
-    }
 
     //"A magicked barrier is nullifying damage.", "Lithified flesh is absorbing damage.", ...
     [GeneratedRegex(@"nullif\w* (?:all |most |some )?damage(?! taken for)|barrier is|absorb\w* (?:all |most |some )?damage|barrier that|creating a barrier|barrier which", RegexOptions.IgnoreCase)]
