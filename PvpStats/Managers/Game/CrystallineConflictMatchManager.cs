@@ -47,7 +47,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
     private readonly HashSet<uint> _barrierStatuses;
     private readonly ShieldTracker _shieldTracker;
     //entity id -> alias, as players can leave the object table
-    private Dictionary<uint, string> _shieldAliases = [];
+    private Dictionary<uint, string> _playerAliases = [];
     private DateTime _lastShieldUpdate = DateTime.UtcNow;
     private bool _gatesOpen;
 
@@ -194,7 +194,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
             _lastEventTimer = -1f;
             _scoreboardPayloadReceived = false;
             _shieldTracker.Reset();
-            _shieldAliases = [];
+            _playerAliases = [];
             _gatesOpen = false;
             _plugin.Log.Information($"starting new match on {_currentMatch.Arena}");
             _plugin.DataQueue.QueueDataOperation(async () => {
@@ -903,7 +903,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
 
     private ShieldAnalytics? GetShieldAnalytics(uint entityId) {
         var shields = _currentMatchTimeline?.PlayerShieldAnalytics;
-        if(shields == null || !_shieldAliases.TryGetValue(entityId, out var alias)) {
+        if(shields == null || !_playerAliases.TryGetValue(entityId, out var alias)) {
             return null;
         }
         if(!shields.TryGetValue(alias, out var analytics)) {
@@ -937,9 +937,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
         foreach(var obj in _plugin.ObjectTable) {
             if(obj is not IPlayerCharacter pc) continue;
             players.Add(pc);
-            if(!_shieldAliases.ContainsKey(pc.EntityId)) {
+            if(!_playerAliases.ContainsKey(pc.EntityId)) {
                 var world = _plugin.DataManager.GetExcelSheet<World>().GetRow(pc.HomeWorld.RowId).Name.ToString();
-                _shieldAliases[pc.EntityId] = new PlayerAlias(pc.Name.ToString(), world);
+                _playerAliases[pc.EntityId] = new PlayerAlias(pc.Name.ToString(), world);
             }
         }
 
@@ -952,9 +952,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 if(status.StatusId == ShieldData.Invincibility) invincible = true;
                 //a pet's or turret's barrier belongs to its owner
                 uint source = status.SourceId;
-                if(!_shieldAliases.ContainsKey(source)) {
+                if(!_playerAliases.ContainsKey(source)) {
                     uint owner = _plugin.ObjectTable.SearchByEntityId(source)?.OwnerId ?? 0;
-                    source = _shieldAliases.ContainsKey(owner) ? owner : 0;
+                    source = _playerAliases.ContainsKey(owner) ? owner : 0;
                 }
                 statuses.Add(new(status.StatusId, source, status.RemainingTime, status.Param));
             }
