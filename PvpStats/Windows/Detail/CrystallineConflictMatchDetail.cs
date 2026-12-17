@@ -2258,8 +2258,8 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 csv += row.Key.Name + "," + row.Key.HomeWorld + "," + player?.Job + ",";
                 csv += player?.Team + "," + row.Value.Kills + "," + row.Value.Deaths + "," + row.Value.Assists + ",";
                 csv += row.Value.DamageDealt + "," + row.Value.DamageTaken + "," + row.Value.HPRestored + ",";
-                if (_shields != null && playerShields != null) {
-                    csv += playerShields.Given + "," + playerShields.Effective + ",";
+                if(_shields != null) {
+                    csv += $"{playerShields?.Given ?? 0:f0},{playerShields?.Effective ?? 0:f0},";
                 }
                 csv += row.Value.TimeOnCrystal + ",";
                 csv += "\n";

@@ -76,7 +76,7 @@ internal static partial class ShieldData {
         3186, //Huton
     ];
 
-    // Construct a FrozenDict for order hcecking in 
+    //status id -> place in the order above
     public static readonly IReadOnlyDictionary<uint, int> Priority = PriorityOrder.Select((item, i) => (item, i))
          .ToFrozenDictionary(x => x.item, x => x.i);
 
