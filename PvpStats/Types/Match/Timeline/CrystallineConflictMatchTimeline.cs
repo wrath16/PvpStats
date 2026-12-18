@@ -37,6 +37,8 @@ internal class CrystallineConflictMatchTimeline : PvpMatchTimeline {
     public Dictionary<string, Dictionary<uint, TargetedActionAnalytics>>? PlayerTargetedStatusAnalytics { get; set; }
     public Dictionary<uint, Dictionary<uint, TargetedActionAnalytics>>? NameIdTargetedStatusAnalytics { get; set; }
     public Dictionary<string, ActionAnalytics>? PlayerMedkitAnalytics { get; set; }
+    //player -> barriers given and absorbed
+    public Dictionary<string, ShieldAnalytics>? PlayerShieldAnalytics { get; set; }
 
     public CrystallineConflictMatchTimeline() : base() {
 

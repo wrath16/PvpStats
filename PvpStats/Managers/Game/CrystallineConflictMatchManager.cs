@@ -43,6 +43,15 @@ internal class CrystallineConflictMatchManager : IDisposable {
     //p2 = results packet
     //p3 = results packet + offset (ref to specific variable?)
     //p4 = ???
+    //barriers
+    private readonly HashSet<uint> _barrierStatuses;
+    private readonly ShieldTracker _shieldTracker;
+    //entity id -> alias, as players can leave the object table
+    private Dictionary<uint, string> _playerAliases = [];
+    private DateTime _lastShieldUpdate = DateTime.UtcNow;
+    //for the whole match: set once anyone is seen without Invincibility, reset when the next match starts
+    private bool _gatesOpen;
+
     private delegate void CCMatchEnd101Delegate(IntPtr p1, IntPtr p2, IntPtr p3, uint p4);
     [Signature("40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 ?? ?? ?? ?? 0F B6 42", DetourName = nameof(CCMatchEnd101Detour))]
     private readonly Hook<CCMatchEnd101Delegate> _ccMatchEndHook;
@@ -82,6 +91,23 @@ internal class CrystallineConflictMatchManager : IDisposable {
         _plugin.Framework.Update += OnFrameworkUpdate;
         _plugin.ClientState.TerritoryChanged += OnTerritoryChanged;
         _plugin.InteropProvider.InitializeFromAttributes(this);
+
+        _barrierStatuses = ShieldData.FindBarrierStatuses(_plugin.DataManager);
+        _shieldTracker = new(_barrierStatuses.Contains, ShieldData.Priority, ShieldData.RestoredBy) {
+            OnApplied = (giver, statusId) => {
+                if(GetShieldStatus(giver, statusId) is { } status) status.Applications++;
+            },
+            OnGiven = (giver, statusId, amount) => {
+                if(GetShieldAnalytics(giver) is { } analytics) analytics.Given += amount;
+                if(GetShieldStatus(giver, statusId) is { } status) status.Given += amount;
+            },
+            OnAbsorbed = (target, giver, statusId, amount) => {
+                if(GetShieldAnalytics(target) is { } targetAnalytics) targetAnalytics.Absorbed += amount;
+                if(giver == 0) return;
+                if(GetShieldAnalytics(giver) is { } analytics) analytics.Effective += amount;
+                if(GetShieldStatus(giver, statusId) is { } status) status.Effective += amount;
+            },
+        };
 
         unsafe {
             _processPacketActionEffectHook = _plugin.InteropProvider.HookFromAddress<ActionEffectHandler.Delegates.Receive>(
@@ -160,6 +186,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 _currentMatchTimeline.NameIdTargetedActionAnalytics = new();
                 _currentMatchTimeline.PlayerTargetedActionAnalytics = new();
                 _currentMatchTimeline.PlayerMedkitAnalytics = new();
+                _currentMatchTimeline.PlayerShieldAnalytics = new();
                 _currentMatchTimeline.PlayerTargetedStatusAnalytics = new();
                 _currentMatchTimeline.NameIdTargetedStatusAnalytics = new();
             }
@@ -167,6 +194,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
             _castTargets = [];
             _lastEventTimer = -1f;
             _scoreboardPayloadReceived = false;
+            _shieldTracker.Reset();
+            _playerAliases = [];
+            _gatesOpen = false;
             _plugin.Log.Information($"starting new match on {_currentMatch.Arena}");
             _plugin.DataQueue.QueueDataOperation(async () => {
                 await _plugin.CCCache.AddMatch(_currentMatch);
@@ -301,6 +331,14 @@ internal class CrystallineConflictMatchManager : IDisposable {
                     actor = owner;
                     isPet = true;
                 }
+            }
+
+            //Special case handle:
+            //Player replaced a shield status with another shield
+            //As of Dawntrail, only Pictomancer's converting Tempera Coat into Tempera Grassa will have this interaction
+            //This is needed for proper shield absorption calculation
+            if(actor is IPlayerCharacter && !isPet && ShieldData.ReplacedByAction.TryGetValue(actionId, out uint replacedBarrier)) {
+                _shieldTracker.Replaced(actor.EntityId, replacedBarrier);
             }
 
             string? actorWorld = null;
@@ -868,6 +906,72 @@ internal class CrystallineConflictMatchManager : IDisposable {
         return true;
     }
 
+    private ShieldAnalytics? GetShieldAnalytics(uint entityId) {
+        var shields = _currentMatchTimeline?.PlayerShieldAnalytics;
+        if(shields == null || !_playerAliases.TryGetValue(entityId, out var alias)) {
+            return null;
+        }
+        if(!shields.TryGetValue(alias, out var analytics)) {
+            analytics = new();
+            shields[alias] = analytics;
+        }
+        return analytics;
+    }
+
+    private ShieldStatusAnalytics? GetShieldStatus(uint entityId, uint statusId) {
+        var analytics = GetShieldAnalytics(entityId);
+        if(analytics == null || statusId == 0) {
+            return null;
+        }
+        if(!analytics.Statuses.TryGetValue(statusId, out var status)) {
+            status = new();
+            analytics.Statuses[statusId] = status;
+        }
+        return status;
+    }
+
+    private void UpdateShields(DateTime now) {
+        if(_currentMatchTimeline?.PlayerShieldAnalytics == null) {
+            return;
+        }
+        double delta = Math.Clamp((now - _lastShieldUpdate).TotalSeconds, 0, 1);
+        _lastShieldUpdate = now;
+        bool completed = _currentMatch?.IsCompleted ?? true;
+
+        List<IPlayerCharacter> players = [];
+        foreach(var obj in _plugin.ObjectTable) {
+            if(obj is not IPlayerCharacter pc) continue;
+            players.Add(pc);
+            if(!_playerAliases.ContainsKey(pc.EntityId)) {
+                var world = _plugin.DataManager.GetExcelSheet<World>().GetRow(pc.HomeWorld.RowId).Name.ToString();
+                _playerAliases[pc.EntityId] = new PlayerAlias(pc.Name.ToString(), world);
+            }
+        }
+
+        List<ShieldTracker.StatusState> statuses = [];
+        foreach(var pc in players) {
+            statuses.Clear();
+            bool invincible = false;
+            foreach(var status in pc.StatusList) {
+                if(status.StatusId == 0) continue;
+                if(status.StatusId == ShieldData.Invincibility) invincible = true;
+                //a pet's or turret's barrier belongs to its owner
+                uint source = status.SourceId;
+                if(!_playerAliases.ContainsKey(source)) {
+                    uint owner = _plugin.ObjectTable.SearchByEntityId(source)?.OwnerId ?? 0;
+                    source = _playerAliases.ContainsKey(owner) ? owner : 0;
+                }
+                statuses.Add(new(status.StatusId, source, status.RemainingTime, status.Param));
+            }
+            //barriers put up while waiting at the gates do not count. everyone has Invincibility until then;
+            //_gatesOpen is set to true the first time any player is seen without Invincibility
+            //Respawning with invincibility will not reset flag to false
+            //hence all shields casted on the platform thereafter will still be counted
+            if(!invincible) _gatesOpen = true;
+            _shieldTracker.Update(pc.EntityId, pc.MaxHp, pc.CurrentHp, pc.ShieldPercentage, statuses, delta, _gatesOpen && !completed);
+        }
+    }
+
     private unsafe void OnFrameworkUpdate(IFramework framework) {
         if(!IsMatchInProgress()) {
             return;
@@ -934,6 +1038,13 @@ internal class CrystallineConflictMatchManager : IDisposable {
         }
 
         if(_currentMatchTimeline != null) {
+
+            //barriers given and absorbed
+            try {
+                UpdateShields(now);
+            } catch(Exception e) {
+                Plugin.Log2.Error(e, $"Error in tracking shields");
+            }
 
             //crystal position
             try {
