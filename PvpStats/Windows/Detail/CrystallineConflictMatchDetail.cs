@@ -86,6 +86,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     private readonly Dictionary<CrystallineConflictTeamName, double> _teamMitigationGuard = [];
     private bool _triggerScoreboardSort;
     private bool MitigationCountsGuard => Plugin.Configuration.MitigationCountsGuardCC ?? true;
+    private Dictionary<string, AmplificationAnalytics>? _amplification;
+    //adds the extra damage a player's amplifications gave other players to their Damage Dealt
+    private bool DamageCountsAmplification => Plugin.Configuration.DamageCountsAmplificationCC ?? false;
     private Dictionary<string, HealingAnalytics>? _healing;
     private readonly Dictionary<CrystallineConflictTeamName, double> _teamRecuperate = [];
     //every job has Recuperate and Standard-issue Elixir, so they can be left out of HP Restored
@@ -205,6 +208,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         }
         if(_timeline != null) {
             _mitigation = _timeline.PlayerMitigationAnalytics;
+            _amplification = _timeline.PlayerAmplificationAnalytics;
             if(_mitigation != null) {
                 foreach(var player in Match.Players ?? []) {
                     if(player.Team is not { } team || !_mitigation.TryGetValue(player.Alias, out var playerMitigation)) continue;
@@ -792,6 +796,18 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             }
             ImGuiHelper.HelpMarker("Every job has Guard. Untick to leave what Guard prevented out of Damage Mitigated.");
         }
+        if(_amplification != null) {
+            using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
+                ImGui.SameLine();
+            }
+            bool countAmplification = DamageCountsAmplification;
+            if(ImGui.Checkbox("Amplification in Damage Dealt", ref countAmplification)) {
+                Plugin.Configuration.DamageCountsAmplificationCC = countAmplification;
+                _triggerScoreboardSort = true;
+                Plugin.DataQueue.QueueDataOperation(Plugin.Configuration.Save);
+            }
+            ImGuiHelper.HelpMarker("Tick to add to each player's Damage Dealt the extra damage other players dealt because of that player's damage amplifications: a Toxikon or Chain Stratagem on an enemy, an Embolden or Frontline March on an ally.\n\nNothing is taken off the players who dealt it, and a player's own hits are not counted twice. Team totals do not change. Covers direct hits only, not damage over time.\n\nHover a player's Damage Dealt to see what each amplification added.");
+        }
         if(_healing != null) {
             using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
                 ImGui.SameLine();
@@ -1027,7 +1043,17 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 ImGuiHelper.DrawNumericCell($"{(ShowPercentages ? string.Format("{0:P1}", _playerContributions?[row.Key].Assists) : row.Value.Assists)}", -11f, textColor);
             }
             if(ImGui.TableNextColumn()) {
-                ImGuiHelper.DrawNumericCell($"{(ShowPercentages ? string.Format("{0:P1}", _playerContributions?[row.Key].DamageDealt) : row.Value.DamageDealt)}", -11f, textColor);
+                AmplificationAnalytics? playerAmplification = null;
+                _amplification?.TryGetValue(row.Key, out playerAmplification);
+                if(DamageCountsAmplification && playerAmplification != null) {
+                    double dealt = DamageDealt(row.Key, row.Value.DamageDealt);
+                    long teamDealt = player?.Team is { } damageTeam && (_teamScoreboard?.TryGetValue(damageTeam, out var damageTeamRow) ?? false) ? damageTeamRow.DamageDealt : 0;
+                    double share = teamDealt > 0 ? dealt / teamDealt : 0;
+                    ImGuiHelper.DrawNumericCell(ShowPercentages ? $"{share:P1}" : $"{dealt:f0}", -11f, textColor);
+                } else {
+                    ImGuiHelper.DrawNumericCell($"{(ShowPercentages ? string.Format("{0:P1}", _playerContributions?[row.Key].DamageDealt) : row.Value.DamageDealt)}", -11f, textColor);
+                }
+                DrawAmplificationTooltip(playerAmplification, row.Value.DamageDealt);
             }
             if(ImGui.TableNextColumn()) {
                 ImGuiHelper.DrawNumericCell($"{(ShowPercentages ? string.Format("{0:P1}", _playerContributions?[row.Key].DamageTaken) : row.Value.DamageTaken)}", -11f, textColor);
@@ -1171,6 +1197,25 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         using var tooltip = ImRaii.Tooltip();
         foreach(var source in sources) {
             ImGui.TextUnformatted($"{HealingSourceName(source.Key)}: {source.Value:f0} of {healing.Sources.GetValueOrDefault(source.Key):f0}");
+        }
+    }
+
+    private double DamageDealt(PlayerAlias player, long damageDealt) {
+        if(!DamageCountsAmplification || _amplification == null) return damageDealt;
+        return damageDealt + Math.Round(_amplification.GetValueOrDefault(player)?.Amplified ?? 0);
+    }
+
+    private void DrawAmplificationTooltip(AmplificationAnalytics? amplification, long damageDealt) {
+        if(amplification == null || amplification.Amplified < 0.5 || !ImGui.IsItemHovered()) {
+            return;
+        }
+        using var tooltip = ImRaii.Tooltip();
+        ImGui.TextUnformatted($"Own damage: {damageDealt}");
+        ImGui.TextUnformatted($"Added to other players' damage: {amplification.Amplified:f0}");
+        var statusSheet = Plugin.DataManager.GetExcelSheet<Status>();
+        foreach(var status in amplification.Statuses.Where(x => x.Value >= 0.5).OrderByDescending(x => x.Value)) {
+            var name = statusSheet.GetRowOrDefault(status.Key)?.Name.ToString() ?? $"Status {status.Key}";
+            ImGui.TextUnformatted($"   {name}: {status.Value:f0}");
         }
     }
 
@@ -2385,6 +2430,10 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             case ScoreboardColumn.HPRestoredEffective:
                 comparator = (r) => HealingData.Effective(_healing?.GetValueOrDefault(r.Key)?.EffectiveSources, HealingCountsRecuperate);
                 teamComparator = (r) => TeamEffectiveHealing(r.Key);
+                break;
+            case ScoreboardColumn.DamageDealt when _amplification != null && DamageCountsAmplification:
+                comparator = (r) => DamageDealt(r.Key, r.Value.DamageDealt);
+                teamComparator = (r) => r.Value.DamageDealt;
                 break;
             case ScoreboardColumn.HealingReduced:
                 comparator = (r) => HealingReduced(_healing?.GetValueOrDefault(r.Key));

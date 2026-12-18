@@ -32,6 +32,7 @@ public class Configuration : IPluginConfiguration {
     public bool? OrderFrontlineTeamsByPlacement { get; set; }
     public bool? MitigationCountsGuardCC { get; set; }
     public bool? HealingCountsRecuperateCC { get; set; }
+    public bool? DamageCountsAmplificationCC { get; set; }
     public bool AnchorTeamNames { get; set; } = true;
     //public bool? JobIconCells { get; set; }
     public bool ResizeableMatchWindow { get; set; } = true;

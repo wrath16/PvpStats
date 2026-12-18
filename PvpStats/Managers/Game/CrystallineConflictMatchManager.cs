@@ -201,6 +201,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 _currentMatchTimeline.PlayerMedkitAnalytics = new();
                 _currentMatchTimeline.PlayerShieldAnalytics = new();
                 _currentMatchTimeline.PlayerMitigationAnalytics = new();
+                _currentMatchTimeline.PlayerAmplificationAnalytics = new();
                 _currentMatchTimeline.PlayerHealingAnalytics = new();
                 _seenDamage.Clear();
                 _lastDamageTick = default;
@@ -547,6 +548,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
 
                 if(targetDamage > 0 && target is IPlayerCharacter && target.EntityId != actor.EntityId) {
                     AddMitigation(actor, isPet, (IBattleChara)target, targetDamage);
+                    AddAmplification(actor, isPet, (IBattleChara)target, targetDamage);
                 }
                 if(target is IPlayerCharacter && target.EntityId != actor.EntityId) {
                     if(nullifiedHits > 0) {
@@ -1114,6 +1116,47 @@ internal class CrystallineConflictMatchManager : IDisposable {
         }
         MitigationData.Split(damage, ResolvePlayerSource(attacker.EntityId), target.EntityId, _targetMitigation, onAttacker, _mitigationShares);
         CreditMitigation(_mitigationShares);
+    }
+
+    private readonly List<MitigationData.StatusOn> _targetAmplification = [];
+    private readonly List<MitigationData.StatusOn> _attackerAmplification = [];
+    private readonly List<MitigationData.Share> _amplificationShares = [];
+
+    private void ReadAmplificationStatuses(IBattleChara chara, List<MitigationData.StatusOn> statuses) {
+        statuses.Clear();
+        foreach(var status in chara.StatusList) {
+            if(AmplificationData.Statuses.ContainsKey(status.StatusId)) {
+                statuses.Add(new(status.StatusId, ResolvePlayerSource(status.SourceId), status.Param));
+            }
+        }
+    }
+
+    //the part of a hit that other players' damage amplifications added, for whoever applied them
+    private void AddAmplification(IGameObject attacker, bool attackerIsPet, IBattleChara target, uint damage) {
+        var amplification = _currentMatchTimeline?.PlayerAmplificationAnalytics;
+        if(amplification == null || _scoreboardPayloadReceived) {
+            return;
+        }
+        ReadAmplificationStatuses(target, _targetAmplification);
+        List<MitigationData.StatusOn>? onAttacker = null;
+        //a pet does not carry its owner's buffs
+        if(!attackerIsPet && attacker is IBattleChara attackerChara) {
+            ReadAmplificationStatuses(attackerChara, _attackerAmplification);
+            onAttacker = _attackerAmplification;
+        }
+        if(_targetAmplification.Count == 0 && (onAttacker?.Count ?? 0) == 0) {
+            return;
+        }
+        AmplificationData.Split(damage, ResolvePlayerSource(attacker.EntityId), _targetAmplification, onAttacker, _amplificationShares);
+        foreach(var share in _amplificationShares) {
+            if(!_playerAliases.TryGetValue(share.Source, out var alias)) continue;
+            if(!amplification.TryGetValue(alias, out var analytics)) {
+                analytics = new();
+                amplification[alias] = analytics;
+            }
+            analytics.Amplified += share.Amount;
+            analytics.Statuses[share.StatusId] = analytics.Statuses.GetValueOrDefault(share.StatusId) + share.Amount;
+        }
     }
 
     private static bool HasStatus(IGameObject? obj, uint statusId) {
