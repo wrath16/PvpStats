@@ -26,6 +26,8 @@ internal class CrystallineConflictMatchTimeline : PvpMatchTimeline {
     public List<KnockoutEvent>? Kills { get; set; }
     public List<ActionEvent>? LimitBreakCasts { get; set; }
     public List<ActionEvent>? LimitBreakEffects { get; set; }
+    //defensive cooldowns and crowd control
+    public List<KeyActionEvent>? KeyActions { get; set; }
 
     //public Dictionary<string, Dictionary<uint, uint>>? TotalizedCasts { get; set; }
     //public Dictionary<string, uint>? TotalizedMedkits { get; set; }
@@ -37,6 +39,14 @@ internal class CrystallineConflictMatchTimeline : PvpMatchTimeline {
     public Dictionary<string, Dictionary<uint, TargetedActionAnalytics>>? PlayerTargetedStatusAnalytics { get; set; }
     public Dictionary<uint, Dictionary<uint, TargetedActionAnalytics>>? NameIdTargetedStatusAnalytics { get; set; }
     public Dictionary<string, ActionAnalytics>? PlayerMedkitAnalytics { get; set; }
+    //player -> barriers given and absorbed
+    public Dictionary<string, ShieldAnalytics>? PlayerShieldAnalytics { get; set; }
+    //player -> damage their mitigation prevented
+    public Dictionary<string, MitigationAnalytics>? PlayerMitigationAnalytics { get; set; }
+    //player -> extra damage their amplifications added to other players' hits
+    public Dictionary<string, AmplificationAnalytics>? PlayerAmplificationAnalytics { get; set; }
+    //player -> where their HP restored came from
+    public Dictionary<string, HealingAnalytics>? PlayerHealingAnalytics { get; set; }
 
     public CrystallineConflictMatchTimeline() : base() {
 

@@ -17,6 +17,7 @@ using PvpStats.Types.Action;
 using PvpStats.Types.ClientStruct;
 using PvpStats.Types.ClientStruct.Action;
 using PvpStats.Types.Event;
+using PvpStats.Types.Event.CrystallineConflict;
 using PvpStats.Types.Match;
 using PvpStats.Types.Match.Timeline;
 using PvpStats.Types.Player;
@@ -43,6 +44,25 @@ internal class CrystallineConflictMatchManager : IDisposable {
     //p2 = results packet
     //p3 = results packet + offset (ref to specific variable?)
     //p4 = ???
+    //barriers
+    private readonly HashSet<uint> _barrierStatuses;
+    private readonly ShieldTracker _shieldTracker;
+    //entity id -> alias, as players can leave the object table
+    private Dictionary<uint, string> _playerAliases = [];
+    private DateTime _lastShieldUpdate = DateTime.UtcNow;
+    //for the whole match: set once anyone is seen without Invincibility, reset when the next match starts
+    private bool _gatesOpen;
+    private readonly List<MitigationData.StatusOn> _targetMitigation = [];
+    private readonly List<MitigationData.StatusOn> _attackerMitigation = [];
+    private readonly List<MitigationData.Share> _mitigationShares = [];
+    //action -> damage and hits seen this match, for actions the typical damage table lacks
+    private readonly Dictionary<uint, (double Damage, int Hits)> _seenDamage = [];
+    private (uint Target, DateTime Time, int Amount) _lastDamageTick;
+    //the healing reductions each player's heal over time was applied under: (target, status, source) -> reductions
+    private readonly Dictionary<(uint, uint, uint), (float Remaining, List<(uint Source, uint StatusId)> Reductions)> _tickReductions = [];
+    private readonly List<(uint Source, uint StatusId)> _healingDown = [];
+    private readonly HashSet<(uint, uint, uint)> _ticksSeen = [];
+
     private delegate void CCMatchEnd101Delegate(IntPtr p1, IntPtr p2, IntPtr p3, uint p4);
     [Signature("40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 ?? ?? ?? ?? 0F B6 42", DetourName = nameof(CCMatchEnd101Detour))]
     private readonly Hook<CCMatchEnd101Delegate> _ccMatchEndHook;
@@ -82,6 +102,24 @@ internal class CrystallineConflictMatchManager : IDisposable {
         _plugin.Framework.Update += OnFrameworkUpdate;
         _plugin.ClientState.TerritoryChanged += OnTerritoryChanged;
         _plugin.InteropProvider.InitializeFromAttributes(this);
+
+        _barrierStatuses = ShieldData.FindBarrierStatuses(_plugin.DataManager);
+        _shieldTracker = new(_barrierStatuses.Contains, ShieldData.Priority, ShieldData.RestoredBy) {
+            OnApplied = (giver, statusId) => {
+                if(GetShieldStatus(giver, statusId) is { } status) status.Applications++;
+            },
+            OnGiven = (giver, statusId, amount) => {
+                if(GetShieldAnalytics(giver) is { } analytics) analytics.Given += amount;
+                if(GetShieldStatus(giver, statusId) is { } status) status.Given += amount;
+            },
+            OnAbsorbed = (target, giver, statusId, amount) => {
+                if(GetShieldAnalytics(target) is { } targetAnalytics) targetAnalytics.Absorbed += amount;
+                AddAbsorbedMitigation(target, amount);
+                if(giver == 0) return;
+                if(GetShieldAnalytics(giver) is { } analytics) analytics.Effective += amount;
+                if(GetShieldStatus(giver, statusId) is { } status) status.Effective += amount;
+            },
+        };
 
         unsafe {
             _processPacketActionEffectHook = _plugin.InteropProvider.HookFromAddress<ActionEffectHandler.Delegates.Receive>(
@@ -153,6 +191,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 _currentMatchTimeline.LimitBreakCasts = new();
                 _currentMatchTimeline.LimitBreakEffects = new();
                 _currentMatchTimeline.MapEvents = new();
+                _currentMatchTimeline.KeyActions = new();
             }
 
             if(_plugin.Configuration.EnableActionAnalyticsCC ?? true) {
@@ -160,6 +199,13 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 _currentMatchTimeline.NameIdTargetedActionAnalytics = new();
                 _currentMatchTimeline.PlayerTargetedActionAnalytics = new();
                 _currentMatchTimeline.PlayerMedkitAnalytics = new();
+                _currentMatchTimeline.PlayerShieldAnalytics = new();
+                _currentMatchTimeline.PlayerMitigationAnalytics = new();
+                _currentMatchTimeline.PlayerAmplificationAnalytics = new();
+                _currentMatchTimeline.PlayerHealingAnalytics = new();
+                _seenDamage.Clear();
+                _lastDamageTick = default;
+                _tickReductions.Clear();
                 _currentMatchTimeline.PlayerTargetedStatusAnalytics = new();
                 _currentMatchTimeline.NameIdTargetedStatusAnalytics = new();
             }
@@ -167,6 +213,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
             _castTargets = [];
             _lastEventTimer = -1f;
             _scoreboardPayloadReceived = false;
+            _shieldTracker.Reset();
+            _playerAliases = [];
+            _gatesOpen = false;
             _plugin.Log.Information($"starting new match on {_currentMatch.Arena}");
             _plugin.DataQueue.QueueDataOperation(async () => {
                 await _plugin.CCCache.AddMatch(_currentMatch);
@@ -303,6 +352,14 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 }
             }
 
+            //Special case handle:
+            //Player replaced a shield status with another shield
+            //As of Dawntrail, only Pictomancer's converting Tempera Coat into Tempera Grassa will have this interaction
+            //This is needed for proper shield absorption calculation
+            if(actor is IPlayerCharacter && !isPet && ShieldData.ReplacedByAction.TryGetValue(actionId, out uint replacedBarrier)) {
+                _shieldTracker.Replaced(actor.EntityId, replacedBarrier);
+            }
+
             string? actorWorld = null;
             PlayerAlias? actorAlias = null;
             ActionEvent? actionEvent = null;
@@ -323,6 +380,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
             };
             Dictionary<string, ActionAnalytics> playerActionAnalytics = new();
             Dictionary<uint, ActionAnalytics> nameIdActionAnalytics = new();
+            List<string> keyTargets = [];
+            uint keyStatus = 0;
+            bool keyDisplaced = false;
             HashSet<uint>? targetEntityIds = null;
             if(_castTargets != null) {
                 if(!_castTargets.TryGetValue(actor.EntityId, out var actionMap)) {
@@ -345,6 +405,11 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 string? targetWorld = null;
                 PlayerAlias? targetAlias = null;
                 var targetSnapshot = new BattleCharaSnapshot(target as IBattleChara);
+                uint targetDamage = 0;
+                uint plainDamage = 0;
+                int nullifiedHits = 0;
+                uint controlStatus = 0;
+                bool displaced = false;
 
                 //setup action analytics
                 ActionAnalytics? actionAnalytics = null;
@@ -417,6 +482,12 @@ internal class CrystallineConflictMatchManager : IDisposable {
                                 reflectedActionAnalytics!.Damage += amount;
                             } else {
                                 actionAnalytics.Damage += amount;
+                                targetDamage += amount;
+                                if(MitigationData.IsNullified(actionEffect.Param0, amount)) {
+                                    nullifiedHits++;
+                                } else if(MitigationData.IsPlainHit(actionEffect.Param0, amount)) {
+                                    plainDamage += amount;
+                                }
                             }
                             break;
                         case ActionEffectType.Heal:
@@ -428,6 +499,14 @@ internal class CrystallineConflictMatchManager : IDisposable {
                                 //}
                             } else {
                                 actionAnalytics.Heal += amount;
+                            }
+                            if(isReflected && amount == HealingData.SacredClaimHeal && HasStatus(target, HealingData.SacredClaim)) {
+                                AddHealing(target.EntityId, HealingData.SacredClaim + HealingData.StatusOffset, amount, MissingHP(actor));
+                            } else {
+                                AddHealing(casterEntityId, actionId, amount, MissingHP(isReflected ? actor : target));
+                                if(HealingData.ReducibleActions.Contains(actionId)) {
+                                    AddHealingReduced(amount, ReadHealingDown(isReflected ? actor : target));
+                                }
                             }
                             break;
                         case ActionEffectType.MpGain:
@@ -447,6 +526,15 @@ internal class CrystallineConflictMatchManager : IDisposable {
                         case ActionEffectType.ApplyStatusEffectTarget:
                             if(!isReflected) {
                                 actionAnalytics.StatusHits++;
+                                if(KeyActionData.HardControl.Contains(actionEffect.Value)
+                                    || (controlStatus == 0 && KeyActionData.SoftControl.Contains(actionEffect.Value))) {
+                                    controlStatus = actionEffect.Value;
+                                }
+                            }
+                            break;
+                        default:
+                            if(KeyActionData.IsDisplacement((byte)actionEffect.Type)) {
+                                displaced = true;
                             }
                             break;
                         case ActionEffectType.StatusNoEffect:
@@ -455,6 +543,30 @@ internal class CrystallineConflictMatchManager : IDisposable {
                                 actionAnalytics.StatusMisses++;
                             }
                             break;
+                    }
+                }
+
+                if(targetDamage > 0 && target is IPlayerCharacter && target.EntityId != actor.EntityId) {
+                    AddMitigation(actor, isPet, (IBattleChara)target, targetDamage);
+                    AddAmplification(actor, isPet, (IBattleChara)target, targetDamage);
+                }
+                if(target is IPlayerCharacter && target.EntityId != actor.EntityId) {
+                    if(nullifiedHits > 0) {
+                        AddNullifiedMitigation((IBattleChara)target, actionId);
+                    } else if(plainDamage > 0 && plainDamage == targetDamage) {
+                        var seen = _seenDamage.GetValueOrDefault(actionId);
+                        _seenDamage[actionId] = (seen.Damage + plainDamage, seen.Hits + 1);
+                    }
+                }
+                if(actorAlias != null && targetAlias != null && !isPet && target.EntityId != actor.EntityId) {
+                    if(KeyActionData.Defensives.Contains(actionId)) {
+                        keyTargets.Add(targetAlias);
+                    } else if(controlStatus != 0 || displaced) {
+                        keyTargets.Add(targetAlias);
+                        if(KeyActionData.HardControl.Contains(controlStatus) || keyStatus == 0) {
+                            keyStatus = controlStatus;
+                        }
+                        keyDisplaced |= displaced;
                     }
                 }
 
@@ -486,6 +598,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
                     _currentMatchTimeline.NameIdTargetedActionAnalytics?[(uint)actorNameId].TryAdd(actionId, new());
                     _currentMatchTimeline.NameIdTargetedActionAnalytics![(uint)actorNameId][actionId] += targetedActionAnalytics;
                 }
+            }
+
+            if(actorAlias != null && !isPet && !CombatHelper.IsLimitBreak(actionId)) {
+                AddKeyAction(now, actionId, actorAlias, keyTargets, keyStatus, keyDisplaced);
             }
 
             if(CombatHelper.IsLimitBreak(actionId) && actionEvent != null) {
@@ -543,6 +659,26 @@ internal class CrystallineConflictMatchManager : IDisposable {
                     _ => "???"
                 };
                 Plugin.Log2.Debug($"{source?.Name} to {target?.Name} {effect} {status.Name} {amount}");
+            }
+
+            if(enum1 == 0x3 && amount > 0 && target != null) {
+                _lastDamageTick = (target.EntityId, DateTime.UtcNow, amount);
+            }
+            if(enum1 == 0x4 && amount > 0) {
+                double missing = MissingHP(target);
+                //a damage tick lands together with the heal tick, and first
+                if(target != null && target.EntityId == _lastDamageTick.Target && target is ICharacter { CurrentHp: > 0 }
+                    && (DateTime.UtcNow - _lastDamageTick.Time).TotalMilliseconds < 50) {
+                    missing += _lastDamageTick.Amount;
+                }
+                if(statusId == 0) {
+                    AddTickHealing(target, amount, missing);
+                } else if(statusId != HealingData.SoleSurvivor) {
+                    AddHealing(sourceEntityId, statusId + HealingData.StatusOffset, amount, missing);
+                    if(target != null && HealingData.OwnTicks.Contains(statusId)) {
+                        AddHealingReduced(amount, TickReductions(target, statusId, sourceEntityId));
+                    }
+                }
             }
 
             if(statusId != 0) {
@@ -868,6 +1004,359 @@ internal class CrystallineConflictMatchManager : IDisposable {
         return true;
     }
 
+    private ShieldAnalytics? GetShieldAnalytics(uint entityId) {
+        var shields = _currentMatchTimeline?.PlayerShieldAnalytics;
+        if(shields == null || !_playerAliases.TryGetValue(entityId, out var alias)) {
+            return null;
+        }
+        if(!shields.TryGetValue(alias, out var analytics)) {
+            analytics = new();
+            shields[alias] = analytics;
+        }
+        return analytics;
+    }
+
+    private ShieldStatusAnalytics? GetShieldStatus(uint entityId, uint statusId) {
+        var analytics = GetShieldAnalytics(entityId);
+        if(analytics == null || statusId == 0) {
+            return null;
+        }
+        if(!analytics.Statuses.TryGetValue(statusId, out var status)) {
+            status = new();
+            analytics.Statuses[statusId] = status;
+        }
+        return status;
+    }
+
+    private void AddKeyAction(DateTime now, uint actionId, string actor, List<string> targets, uint controlStatus, bool displaced) {
+        var events = _currentMatchTimeline?.KeyActions;
+        if(events == null || _scoreboardPayloadReceived) {
+            return;
+        }
+        KeyActionKind kind;
+        if(KeyActionData.Defensives.Contains(actionId)) {
+            kind = KeyActionKind.Defensive;
+            controlStatus = 0;
+        } else if(KeyActionData.GuardActions.Contains(actionId)) {
+            kind = KeyActionKind.Guard;
+            controlStatus = 0;
+            targets = [];
+        } else if(targets.Count == 0) {
+            return;
+        } else if(displaced || KeyActionData.HardControl.Contains(controlStatus)) {
+            kind = KeyActionKind.CrowdControl;
+        } else {
+            kind = KeyActionKind.Hinder;
+        }
+
+        //an action can arrive as several effect packets, one per group of targets
+        KeyActionEvent? keyEvent = null;
+        for(int i = events.Count - 1; i >= 0; i--) {
+            if((now - events[i].Timestamp).TotalSeconds > KeyActionData.MergeSeconds) break;
+            if(events[i].ActionId == actionId && events[i].Actor == actor) {
+                keyEvent = events[i];
+                break;
+            }
+        }
+        if(keyEvent == null) {
+            keyEvent = new(now) { ActionId = actionId, Actor = actor, Kind = kind, StatusId = controlStatus };
+            events.Add(keyEvent);
+        } else {
+            if(kind < keyEvent.Kind) keyEvent.Kind = kind;
+            if(KeyActionData.HardControl.Contains(controlStatus) || keyEvent.StatusId == 0) keyEvent.StatusId = controlStatus;
+        }
+        foreach(var target in targets) {
+            if(!keyEvent.Targets.Contains(target)) keyEvent.Targets.Add(target);
+        }
+    }
+
+    private uint ResolvePlayerSource(uint source) {
+        if(_playerAliases.ContainsKey(source)) return source;
+        //a pet's or turret's effect belongs to its owner
+        uint owner = _plugin.ObjectTable.SearchByEntityId(source)?.OwnerId ?? 0;
+        return _playerAliases.ContainsKey(owner) ? owner : 0;
+    }
+
+    private void ReadMitigationStatuses(IBattleChara chara, List<MitigationData.StatusOn> statuses) {
+        statuses.Clear();
+        foreach(var status in chara.StatusList) {
+            if(MitigationData.Statuses.ContainsKey(status.StatusId)) {
+                statuses.Add(new(status.StatusId, ResolvePlayerSource(status.SourceId), status.Param));
+            }
+        }
+    }
+
+    private void CreditMitigation(List<MitigationData.Share> shares) {
+        var mitigation = _currentMatchTimeline?.PlayerMitigationAnalytics;
+        if(mitigation == null) return;
+        foreach(var share in shares) {
+            if(!_playerAliases.TryGetValue(share.Source, out var alias)) continue;
+            if(!mitigation.TryGetValue(alias, out var analytics)) {
+                analytics = new();
+                mitigation[alias] = analytics;
+            }
+            analytics.Mitigated += share.Amount;
+            analytics.Statuses[share.StatusId] = analytics.Statuses.GetValueOrDefault(share.StatusId) + share.Amount;
+        }
+    }
+
+    private void AddMitigation(IGameObject attacker, bool attackerIsPet, IBattleChara target, uint damage) {
+        if(_currentMatchTimeline?.PlayerMitigationAnalytics == null || _scoreboardPayloadReceived) {
+            return;
+        }
+        ReadMitigationStatuses(target, _targetMitigation);
+        List<MitigationData.StatusOn>? onAttacker = null;
+        //a pet does not carry its owner's debuffs
+        if(!attackerIsPet && attacker is IBattleChara attackerChara) {
+            ReadMitigationStatuses(attackerChara, _attackerMitigation);
+            onAttacker = _attackerMitigation;
+        }
+        if(_targetMitigation.Count == 0 && (onAttacker?.Count ?? 0) == 0) {
+            return;
+        }
+        MitigationData.Split(damage, ResolvePlayerSource(attacker.EntityId), target.EntityId, _targetMitigation, onAttacker, _mitigationShares);
+        CreditMitigation(_mitigationShares);
+    }
+
+    private readonly List<MitigationData.StatusOn> _targetAmplification = [];
+    private readonly List<MitigationData.StatusOn> _attackerAmplification = [];
+    private readonly List<MitigationData.Share> _amplificationShares = [];
+
+    private void ReadAmplificationStatuses(IBattleChara chara, List<MitigationData.StatusOn> statuses) {
+        statuses.Clear();
+        foreach(var status in chara.StatusList) {
+            if(AmplificationData.Statuses.ContainsKey(status.StatusId)) {
+                statuses.Add(new(status.StatusId, ResolvePlayerSource(status.SourceId), status.Param));
+            }
+        }
+    }
+
+    //the part of a hit that other players' damage amplifications added, for whoever applied them
+    private void AddAmplification(IGameObject attacker, bool attackerIsPet, IBattleChara target, uint damage) {
+        var amplification = _currentMatchTimeline?.PlayerAmplificationAnalytics;
+        if(amplification == null || _scoreboardPayloadReceived) {
+            return;
+        }
+        ReadAmplificationStatuses(target, _targetAmplification);
+        List<MitigationData.StatusOn>? onAttacker = null;
+        //a pet does not carry its owner's buffs
+        if(!attackerIsPet && attacker is IBattleChara attackerChara) {
+            ReadAmplificationStatuses(attackerChara, _attackerAmplification);
+            onAttacker = _attackerAmplification;
+        }
+        if(_targetAmplification.Count == 0 && (onAttacker?.Count ?? 0) == 0) {
+            return;
+        }
+        AmplificationData.Split(damage, ResolvePlayerSource(attacker.EntityId), _targetAmplification, onAttacker, _amplificationShares);
+        foreach(var share in _amplificationShares) {
+            if(!_playerAliases.TryGetValue(share.Source, out var alias)) continue;
+            if(!amplification.TryGetValue(alias, out var analytics)) {
+                analytics = new();
+                amplification[alias] = analytics;
+            }
+            analytics.Amplified += share.Amount;
+            analytics.Statuses[share.StatusId] = analytics.Statuses.GetValueOrDefault(share.StatusId) + share.Amount;
+        }
+    }
+
+    private static bool HasStatus(IGameObject? obj, uint statusId) {
+        if(obj is not IBattleChara chara) return false;
+        foreach(var status in chara.StatusList) {
+            if(status.StatusId == statusId) return true;
+        }
+        return false;
+    }
+
+    //what a heal landing now could restore; the game has not applied it to the character yet
+    private static double MissingHP(IGameObject? obj) {
+        if(obj is not ICharacter chara || chara.CurrentHp == 0) return 0;
+        return Math.Max(0, (double)chara.MaxHp - chara.CurrentHp);
+    }
+
+    //HP restored by an action or status, for the player it counts for on the scoreboard
+    private void AddHealing(uint sourceEntityId, uint sourceKey, double amount, double missing) {
+        var healing = _currentMatchTimeline?.PlayerHealingAnalytics;
+        //healing done while waiting at the gates is not on the scoreboard
+        if(healing == null || !_gatesOpen || _scoreboardPayloadReceived || amount <= 0) {
+            return;
+        }
+        if(!_playerAliases.TryGetValue(ResolvePlayerSource(sourceEntityId), out var alias)) {
+            return;
+        }
+        if(!healing.TryGetValue(alias, out var analytics)) {
+            analytics = new();
+            healing[alias] = analytics;
+        }
+        analytics.Healed += amount;
+        analytics.Sources[sourceKey] = analytics.Sources.GetValueOrDefault(sourceKey) + amount;
+        analytics.EffectiveSources ??= [];
+        analytics.ReducedStatuses ??= [];
+        analytics.EffectiveSources[sourceKey] = analytics.EffectiveSources.GetValueOrDefault(sourceKey) + Math.Min(amount, missing);
+    }
+
+    private List<(uint Source, uint StatusId)> ReadHealingDown(IGameObject? obj) {
+        _healingDown.Clear();
+        if(obj is IBattleChara chara) {
+            foreach(var status in chara.StatusList) {
+                if(HealingData.HealingDown.Contains(status.StatusId)) {
+                    _healingDown.Add((status.SourceId, status.StatusId));
+                }
+            }
+        }
+        return _healingDown;
+    }
+
+    //a heal over time keeps the reductions its target had when it was applied, whatever they have when it ticks
+    private List<(uint Source, uint StatusId)> TickReductions(IGameObject target, uint statusId, uint sourceEntityId) {
+        if(_tickReductions.TryGetValue((target.EntityId, statusId, sourceEntityId), out var applied)) {
+            return applied.Reductions;
+        }
+        //not seen going up yet
+        return ReadHealingDown(target);
+    }
+
+    private void UpdateTickReductions(IPlayerCharacter pc) {
+        _ticksSeen.Clear();
+        List<(uint Source, uint StatusId)>? current = null;
+        foreach(var status in pc.StatusList) {
+            if(!HealingData.Ticks.ContainsKey(status.StatusId) && !HealingData.OwnTicks.Contains(status.StatusId)) continue;
+            var key = (pc.EntityId, status.StatusId, status.SourceId);
+            _ticksSeen.Add(key);
+            bool known = _tickReductions.TryGetValue(key, out var applied);
+            //new, or put up again
+            if(!known || status.RemainingTime > applied.Remaining + 1f) {
+                current ??= [.. ReadHealingDown(pc)];
+                applied.Reductions = current;
+            }
+            applied.Remaining = status.RemainingTime;
+            _tickReductions[key] = applied;
+        }
+        foreach(var key in _tickReductions.Keys.Where(x => x.Item1 == pc.EntityId && !_ticksSeen.Contains(x)).ToList()) {
+            _tickReductions.Remove(key);
+        }
+    }
+
+    //healing a healing reduction took away, for whoever applied the reduction
+    private void AddHealingReduced(double amount, List<(uint Source, uint StatusId)> reductions) {
+        var healing = _currentMatchTimeline?.PlayerHealingAnalytics;
+        if(healing == null || !_gatesOpen || _scoreboardPayloadReceived || amount <= 0 || reductions.Count == 0) {
+            return;
+        }
+        double share = HealingData.Reduced(amount, reductions.Count) / reductions.Count;
+        foreach(var reduction in reductions) {
+            if(!_playerAliases.TryGetValue(ResolvePlayerSource(reduction.Source), out var alias)) {
+                continue;
+            }
+            if(!healing.TryGetValue(alias, out var analytics)) {
+                analytics = new();
+                healing[alias] = analytics;
+            }
+            analytics.ReducedStatuses ??= [];
+            analytics.ReducedStatuses[reduction.StatusId] = analytics.ReducedStatuses.GetValueOrDefault(reduction.StatusId) + share;
+        }
+    }
+
+    //the shared heal-over-time tick has no source, so it is split between the statuses that cause it
+    private void AddTickHealing(IGameObject? target, double amount, double missing) {
+        if(_currentMatchTimeline?.PlayerHealingAnalytics == null || target is not IBattleChara chara) {
+            return;
+        }
+        double weight = 0;
+        foreach(var status in chara.StatusList) {
+            weight += HealingData.Ticks.GetValueOrDefault(status.StatusId);
+        }
+        if(weight <= 0) {
+            return;
+        }
+        foreach(var status in chara.StatusList) {
+            if(HealingData.Ticks.TryGetValue(status.StatusId, out double usual)) {
+                AddHealing(status.SourceId, status.StatusId + HealingData.StatusOffset, amount * usual / weight, missing * usual / weight);
+                AddHealingReduced(amount * usual / weight, TickReductions(chara, status.StatusId, status.SourceId));
+            }
+        }
+    }
+
+    //a hit an invulnerability nullified carries no damage, so it is valued at what the action usually does
+    private void AddNullifiedMitigation(IBattleChara target, uint actionId) {
+        if(_currentMatchTimeline?.PlayerMitigationAnalytics == null || _scoreboardPayloadReceived) {
+            return;
+        }
+        double typical;
+        if(TypicalDamageData.Actions.TryGetValue(actionId, out uint known)) {
+            typical = known;
+        } else if(_seenDamage.TryGetValue(actionId, out var seen) && seen.Hits > 0) {
+            typical = seen.Damage / seen.Hits;
+        } else {
+            return;
+        }
+        foreach(var status in target.StatusList) {
+            if(!MitigationData.Nullifying.Contains(status.StatusId)) continue;
+            _mitigationShares.Clear();
+            _mitigationShares.Add(new(ResolvePlayerSource(status.SourceId), status.StatusId, typical));
+            CreditMitigation(_mitigationShares);
+            return;
+        }
+    }
+
+    //damage a barrier soaked never shows up as a hit, but was cut by the same statuses first
+    private void AddAbsorbedMitigation(uint targetEntityId, double absorbed) {
+        if(_currentMatchTimeline?.PlayerMitigationAnalytics == null || absorbed <= 0) {
+            return;
+        }
+        if(_plugin.ObjectTable.SearchByEntityId(targetEntityId) is not IBattleChara target) {
+            return;
+        }
+        ReadMitigationStatuses(target, _targetMitigation);
+        if(_targetMitigation.Count == 0) {
+            return;
+        }
+        MitigationData.Split(absorbed, 0, targetEntityId, _targetMitigation, null, _mitigationShares);
+        CreditMitigation(_mitigationShares);
+    }
+
+    private void UpdateShields(DateTime now) {
+        if(_currentMatchTimeline?.PlayerShieldAnalytics == null) {
+            return;
+        }
+        double delta = Math.Clamp((now - _lastShieldUpdate).TotalSeconds, 0, 1);
+        _lastShieldUpdate = now;
+        bool completed = _currentMatch?.IsCompleted ?? true;
+
+        List<IPlayerCharacter> players = [];
+        foreach(var obj in _plugin.ObjectTable) {
+            if(obj is not IPlayerCharacter pc) continue;
+            players.Add(pc);
+            if(!_playerAliases.ContainsKey(pc.EntityId)) {
+                var world = _plugin.DataManager.GetExcelSheet<World>().GetRow(pc.HomeWorld.RowId).Name.ToString();
+                _playerAliases[pc.EntityId] = new PlayerAlias(pc.Name.ToString(), world);
+            }
+        }
+
+        List<ShieldTracker.StatusState> statuses = [];
+        foreach(var pc in players) {
+            statuses.Clear();
+            bool invincible = false;
+            foreach(var status in pc.StatusList) {
+                if(status.StatusId == 0) continue;
+                if(status.StatusId == ShieldData.Invincibility) invincible = true;
+                //a pet's or turret's barrier belongs to its owner
+                uint source = status.SourceId;
+                if(!_playerAliases.ContainsKey(source)) {
+                    uint owner = _plugin.ObjectTable.SearchByEntityId(source)?.OwnerId ?? 0;
+                    source = _playerAliases.ContainsKey(owner) ? owner : 0;
+                }
+                statuses.Add(new(status.StatusId, source, status.RemainingTime, status.Param));
+            }
+            //barriers put up while waiting at the gates do not count. everyone has Invincibility until then;
+            //_gatesOpen is set to true the first time any player is seen without Invincibility
+            //Respawning with invincibility will not reset flag to false
+            //hence all shields casted on the platform thereafter will still be counted
+            if(!invincible) _gatesOpen = true;
+            UpdateTickReductions(pc);
+            _shieldTracker.Update(pc.EntityId, pc.MaxHp, pc.CurrentHp, pc.ShieldPercentage, statuses, delta, _gatesOpen && !completed);
+        }
+    }
+
     private unsafe void OnFrameworkUpdate(IFramework framework) {
         if(!IsMatchInProgress()) {
             return;
@@ -934,6 +1423,13 @@ internal class CrystallineConflictMatchManager : IDisposable {
         }
 
         if(_currentMatchTimeline != null) {
+
+            //barriers given and absorbed
+            try {
+                UpdateShields(now);
+            } catch(Exception e) {
+                Plugin.Log2.Error(e, $"Error in tracking shields");
+            }
 
             //crystal position
             try {

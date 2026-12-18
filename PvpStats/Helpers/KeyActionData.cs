@@ -1,0 +1,74 @@
+using System.Collections.Generic;
+
+namespace PvpStats.Helpers;
+
+public enum KeyActionKind {
+    Defensive = 0,
+    //stun, silence, deep freeze, transformation, forced movement
+    CrowdControl = 1,
+    //bind and heavy
+    Hinder = 2,
+    Guard = 3,
+}
+
+/// <summary>
+/// Which actions get their own line on the match timeline besides limit
+/// breaks. Defensive cooldowns are listed by hand. Crowd control is not: any
+/// action that lands one of the statuses below on an enemy counts, so new or
+/// reworked actions are picked up without touching this file.
+/// </summary>
+public static class KeyActionData {
+    public static readonly HashSet<uint> Defensives = [
+        29066, //Guardian
+        29067, //Holy Sheltron
+        29082, //Bloodwhetting
+        29093, //the Blackest Night
+        41443, //Heart of Corundum
+        29227, //Aquaveil
+        29236, //Expedient
+        29237, //Summon Seraph
+        29253, //Macrocosmos
+        29482, //Riddle of Earth
+        29496, //Horrid Roar
+        29512, //Huton
+        29533, //Hissatsu: Chiten
+        29536, //Meikyo Shisui
+        29552, //Arcane Crest
+        39185, //Snake Scales
+        29400, //the Warden's Paean
+        29429, //Curing Waltz
+        41478, //Wreath of Ice
+        29670, //Radiant Aegis
+        41496, //Forte
+        39211, //Tempera Coat
+        39212, //Tempera Grassa
+    ];
+
+    public static readonly HashSet<uint> GuardActions = [
+        29054, //Guard
+        29735, //Guard
+        29056, //Purify
+    ];
+
+    public static readonly HashSet<uint> HardControl = [
+        1343, //Stun
+        1347, //Silence
+        1348, //Sleep
+        3219, //Deep Freeze
+        3085, //Miracle of Nature
+        3023, //Hysteria
+        3024, //Seduced
+        3021, //Unguarded
+    ];
+
+    public static readonly HashSet<uint> SoftControl = [
+        1344, //Heavy
+        1345, //Bind
+    ];
+
+    //knockback and draw-in action effects
+    public static bool IsDisplacement(byte effectType) => effectType >= 32 && effectType <= 35;
+
+    /// <summary>Events closer together than this from one player's one action are the same use.</summary>
+    public const double MergeSeconds = 1.5;
+}
