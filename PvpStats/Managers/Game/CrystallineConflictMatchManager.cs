@@ -964,7 +964,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 statuses.Add(new(status.StatusId, source, status.RemainingTime, status.Param));
             }
             //barriers put up while waiting at the gates do not count. everyone has Invincibility until then;
-            //Once the gate is open, the first shield action will set _gatesOpen to true
+            //_gatesOpen is set to true the first time any player is seen without Invincibility
             //Respawning with invincibility will not reset flag to false
             //hence all shields casted on the platform thereafter will still be counted
             if(!invincible) _gatesOpen = true;
