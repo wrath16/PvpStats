@@ -346,6 +346,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 }
             }
 
+            //Special case handle:
+            //Player replaced a shield status with another shield
+            //As of Dawntrail, only Pictomancer's converting Tempera Coat into Tempera Grassa will have this interaction
+            //This is needed for proper shield absorption calculation
             if(actor is IPlayerCharacter && !isPet && ShieldData.ReplacedByAction.TryGetValue(actionId, out uint replacedBarrier)) {
                 _shieldTracker.Replaced(actor.EntityId, replacedBarrier);
             }
@@ -1225,7 +1229,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 statuses.Add(new(status.StatusId, source, status.RemainingTime, status.Param));
             }
             //barriers put up while waiting at the gates do not count. everyone has Invincibility until then;
-            //getting it again on a respawn does not close the gates, so barriers cast from the spawn platform count
+            //_gatesOpen is set to true the first time any player is seen without Invincibility
+            //Respawning with invincibility will not reset flag to false
+            //hence all shields casted on the platform thereafter will still be counted
             if(!invincible) _gatesOpen = true;
             _shieldTracker.Update(pc.EntityId, pc.MaxHp, pc.CurrentHp, pc.ShieldPercentage, statuses, delta, _gatesOpen && !completed);
         }
