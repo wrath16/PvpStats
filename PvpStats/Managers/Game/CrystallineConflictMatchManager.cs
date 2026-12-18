@@ -1122,7 +1122,8 @@ internal class CrystallineConflictMatchManager : IDisposable {
     //HP restored by an action or status, for the player it counts for on the scoreboard
     private void AddHealing(uint sourceEntityId, uint sourceKey, double amount, double missing) {
         var healing = _currentMatchTimeline?.PlayerHealingAnalytics;
-        if(healing == null || _scoreboardPayloadReceived || amount <= 0) {
+        //healing done while waiting at the gates is not on the scoreboard
+        if(healing == null || !_gatesOpen || _scoreboardPayloadReceived || amount <= 0) {
             return;
         }
         if(!_playerAliases.TryGetValue(ResolvePlayerSource(sourceEntityId), out var alias)) {
