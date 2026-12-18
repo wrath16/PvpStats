@@ -82,8 +82,9 @@ internal class ShieldTracker {
     }
 
     /// <summary>
-    /// The character swapped this barrier for another one (Tempera Coat recast
-    /// as Tempera Grassa). What was left of it was given up, not absorbed.
+    /// The character swapped this barrier for another one
+    /// What was left of it was given up, not absorbed.
+    /// As of DawnTrail, only Tempera Coat recast as Tempera Grassa will be categorize as replaced.
     /// </summary>
     public void Replaced(uint entityId, uint statusId) {
         if(!_actors.TryGetValue(entityId, out var actor)) return;
@@ -93,6 +94,8 @@ internal class ShieldTracker {
             pool.Broken = false;
             pool.Expired = true;
         }
+        //Removing the swapped shield remaining potency from Absorbed
+        //Also removing it from the Breaks dict
         for(int i = actor.Breaks.Count - 1; i >= 0; i--) {
             var broke = actor.Breaks[i];
             if(broke.StatusId != statusId) continue;
