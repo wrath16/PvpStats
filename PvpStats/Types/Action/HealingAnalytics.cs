@@ -13,4 +13,9 @@ public class HealingAnalytics {
     public Dictionary<uint, double> Sources { get; set; } = [];
     /// <summary>The same without overheal. Null for matches recorded before this was tracked.</summary>
     public Dictionary<uint, double>? EffectiveSources { get; set; }
+    /// <summary>
+    /// Healing on other players that this player's healing reductions took away,
+    /// per status id. Null for matches recorded before this was tracked.
+    /// </summary>
+    public Dictionary<uint, double>? ReducedStatuses { get; set; }
 }

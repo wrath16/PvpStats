@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -29,6 +30,62 @@ public static class HealingData {
 
     /// <summary>Its heal counts for nobody.</summary>
     public const uint SoleSurvivor = 1306;
+
+    /// <summary>
+    /// Statuses that cut the healing their holder receives. Each takes 15%
+    /// and they multiply: a 16,000 Recuperate lands for 13,600 under one and
+    /// 11,560 under two.
+    /// </summary>
+    public static readonly IReadOnlySet<uint> HealingDown = new HashSet<uint> {
+        1306, //Sole Survivor
+        3090, //Biolytic
+        4111, //Clawed Muse
+    };
+
+    public const double HealingDownAmount = 0.15;
+
+    /// <summary>What a heal that landed for this much lost to that many healing reductions.</summary>
+    public static double Reduced(double amount, int reductions)
+        => reductions <= 0 ? 0 : amount * (Math.Pow(1 / (1 - HealingDownAmount), reductions) - 1);
+
+    /// <summary>
+    /// Heals the reductions were seen to cut, in logged matches. Heals that
+    /// come from damage dealt or a share of max HP (Bloodcoil, Standard-issue
+    /// Elixir, Sacred Claim and so on) are not cut and are left out, as is
+    /// anything not seen under a reduction yet.
+    /// </summary>
+    public static readonly IReadOnlySet<uint> ReducibleActions = new HashSet<uint> {
+        Recuperate,
+        29224, //Cure II
+        29225, //Cure III
+        29232, //Adloquium
+        29243, 29247, //Aspected Benefic
+        41504, //Lady of Crowns
+        29429, //Curing Waltz
+        41501, //Accession
+        43255, //Haelan
+        29508, //Meisui
+        41495, //Prefulgence
+        41498, //Southern Cross
+        39198, //Holy in White
+        39217, //Star Prism
+        29062, //Holy Spirit
+        42194, //Confiteor
+        29071, 29072, 29073, //Blade of Faith, Truth, Valor
+        41454, 41455, //Tendo Setsugekka, Tendo Kaeshi Setsugekka
+    };
+
+    /// <summary>
+    /// Statuses that heal on a tick of their own. Like the shared tick, they
+    /// keep the reductions their target had when they were applied.
+    /// </summary>
+    public static readonly IReadOnlySet<uint> OwnTicks = new HashSet<uint> {
+        4296, //Catharsis of Corundum
+        3111, //Haimatinon
+        3104, //Macrocosmos
+        2604, //Kardia
+        3230, //Everlasting Flight
+    };
 
     /// <summary>Added to a status id so it can share a dictionary with action ids.</summary>
     public const uint StatusOffset = 1000000;

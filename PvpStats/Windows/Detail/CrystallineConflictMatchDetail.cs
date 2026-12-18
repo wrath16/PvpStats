@@ -48,6 +48,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         ShieldGiven,
         ShieldEffective,
         DamageMitigated,
+        HealingReduced,
         TimeOnCrystal,
         DamageDealtPerKA,
         DamageDealtPerLife,
@@ -91,6 +92,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     private bool HealingCountsRecuperate => Plugin.Configuration.HealingCountsRecuperateCC ?? true;
     //matches recorded before overheal was tracked have no effective healing
     private bool _hasEffectiveHealing;
+    private bool _hasHealingReduced;
     private readonly Dictionary<KeyActionKind, bool> _keyActionFilters = new() {
         { KeyActionKind.Defensive, true },
         { KeyActionKind.CrowdControl, false },
@@ -213,6 +215,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             _healing = _timeline.PlayerHealingAnalytics;
             if(_healing != null) {
                 _hasEffectiveHealing = _healing.Values.Any(x => x.EffectiveSources != null);
+                _hasHealingReduced = _healing.Values.Any(x => x.ReducedStatuses != null);
                 foreach(var player in Match.Players ?? []) {
                     if(player.Team is not { } team || !_healing.TryGetValue(player.Alias, out var playerHealing)) continue;
                     _teamRecuperate[team] = _teamRecuperate.GetValueOrDefault(team) + HealingData.CommonShare(playerHealing.Sources);
@@ -812,7 +815,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         }
 
         //hiding columns old matches have no data for
-        var totalColumns = 15 + (_hasEffectiveHealing ? 1 : 0) + (_shields != null ? 2 : 0) + (_mitigation != null ? 1 : 0);
+        var totalColumns = 15 + (_hasEffectiveHealing ? 1 : 0) + (_shields != null ? 2 : 0) + (_mitigation != null ? 1 : 0) + (_hasHealingReduced ? 1 : 0);
         using var table = ImRaii.Table($"postmatchplayers##{Match.Id}", totalColumns, tableFlags);
         if(!table) return;
         var widthStyle = Plugin.Configuration.StretchScoreboardColumns ?? false ? ImGuiTableColumnFlags.WidthStretch : ImGuiTableColumnFlags.WidthFixed;
@@ -834,6 +837,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         }
         if(_mitigation != null) {
             ImGui.TableSetupColumn("Damage Mitigated", widthStyle, ImGuiHelpers.GlobalScale * 70f, (uint)ScoreboardColumn.DamageMitigated);
+        }
+        if(_hasHealingReduced) {
+            ImGui.TableSetupColumn("Healing Reduced", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)ScoreboardColumn.HealingReduced);
         }
         ImGui.TableSetupColumn("Time on Crystal", widthStyle, ImGuiHelpers.GlobalScale * 60f, (uint)ScoreboardColumn.TimeOnCrystal);
         ImGui.TableSetupColumn("Damage Dealt per Kill/Assist", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 100f, (uint)ScoreboardColumn.DamageDealtPerKA);
@@ -886,6 +892,10 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         if(_mitigation != null && ImGui.TableNextColumn()) {
             ImGuiHelper.DrawTableHeader("Damage\nMitigated");
             ImGuiHelper.WrappedTooltip("Damage prevented by the player's damage reductions, on anyone: their own Guard or Chiten, a Phalanx on the party, a Horrid Roar on an enemy.\n\nWorked out per hit from the damage that got through. Hits that Mesotes nullified count as what that action usually does. Covers direct hits only, not damage over time.");
+        }
+        if(_hasHealingReduced && ImGui.TableNextColumn()) {
+            ImGuiHelper.DrawTableHeader("Healing\nReduced");
+            ImGuiHelper.WrappedTooltip("Healing on enemies that the player's healing reductions took away: Sole Survivor (Plunge), Biolytic (Biolysis) and Clawed Muse, 15% each.\n\nWorked out from each heal that landed on a player with one of them. Heals they do not cut, such as Standard-issue Elixir and heals that come from damage dealt, are left out. Overheal is not taken off.");
         }
         if(ImGui.TableNextColumn()) {
             ImGuiHelper.DrawTableHeader("Time on\nCrystal");
@@ -958,6 +968,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 }
                 if(_mitigation != null && ImGui.TableNextColumn()) {
                     ImGuiHelper.DrawNumericCell($"{TeamMitigated(row.Key):f0}", -11f);
+                }
+                if(_hasHealingReduced && ImGui.TableNextColumn()) {
+                    ImGuiHelper.DrawNumericCell($"{TeamHealingReduced(row.Key):f0}", -11f);
                 }
                 if(ImGui.TableNextColumn()) {
                     ImGuiHelper.DrawNumericCell($"{ImGuiHelper.GetTimeSpanString(row.Value.TimeOnCrystal)}", -11f);
@@ -1066,6 +1079,13 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 ImGuiHelper.DrawNumericCell(ShowPercentages ? $"{share:P1}" : $"{mitigated:f0}", -11f, textColor);
                 DrawMitigationTooltip(playerMitigation);
             }
+            if(_hasHealingReduced && ImGui.TableNextColumn()) {
+                double reduced = HealingReduced(playerHealing);
+                double teamReduced = player?.Team is { } reducedTeam ? TeamHealingReduced(reducedTeam) : 0;
+                double share = teamReduced > 0 ? reduced / teamReduced : 0;
+                ImGuiHelper.DrawNumericCell(ShowPercentages ? $"{share:P1}" : $"{reduced:f0}", -11f, textColor);
+                DrawHealingReducedTooltip(playerHealing);
+            }
             if(ImGui.TableNextColumn()) {
                 ImGuiHelper.DrawNumericCell($"{(ShowPercentages ? string.Format("{0:P1}", _playerContributions?[row.Key].TimeOnCrystal) : ImGuiHelper.GetTimeSpanString(row.Value.TimeOnCrystal))}", -11f, textColor);
             }
@@ -1151,6 +1171,27 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         using var tooltip = ImRaii.Tooltip();
         foreach(var source in sources) {
             ImGui.TextUnformatted($"{HealingSourceName(source.Key)}: {source.Value:f0} of {healing.Sources.GetValueOrDefault(source.Key):f0}");
+        }
+    }
+
+    private static double HealingReduced(HealingAnalytics? healing) => healing?.ReducedStatuses?.Values.Sum() ?? 0;
+
+    private double TeamHealingReduced(CrystallineConflictTeamName team) {
+        if(_healing == null) return 0;
+        return (Match.Players ?? []).Where(x => x.Team == team).Sum(x => HealingReduced(_healing.GetValueOrDefault(x.Alias)));
+    }
+
+    private void DrawHealingReducedTooltip(HealingAnalytics? healing) {
+        if(healing?.ReducedStatuses == null || !ImGui.IsItemHovered()) {
+            return;
+        }
+        var statuses = healing.ReducedStatuses.Where(x => x.Value >= 0.5).OrderByDescending(x => x.Value).ToList();
+        if(statuses.Count == 0) return;
+        using var tooltip = ImRaii.Tooltip();
+        var statusSheet = Plugin.DataManager.GetExcelSheet<Status>();
+        foreach(var status in statuses) {
+            var name = statusSheet.GetRowOrDefault(status.Key)?.Name.ToString() ?? $"Status {status.Key}";
+            ImGui.TextUnformatted($"{name}: {status.Value:f0}");
         }
     }
 
@@ -2344,6 +2385,10 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             case ScoreboardColumn.HPRestoredEffective:
                 comparator = (r) => HealingData.Effective(_healing?.GetValueOrDefault(r.Key)?.EffectiveSources, HealingCountsRecuperate);
                 teamComparator = (r) => TeamEffectiveHealing(r.Key);
+                break;
+            case ScoreboardColumn.HealingReduced:
+                comparator = (r) => HealingReduced(_healing?.GetValueOrDefault(r.Key));
+                teamComparator = (r) => TeamHealingReduced(r.Key);
                 break;
             case ScoreboardColumn.DamageMitigated:
                 comparator = (r) => _mitigation?.TryGetValue(r.Key, out var mitigation) == true ? Mitigated(mitigation) : 0d;

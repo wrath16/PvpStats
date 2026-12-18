@@ -58,6 +58,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
     //action -> damage and hits seen this match, for actions the typical damage table lacks
     private readonly Dictionary<uint, (double Damage, int Hits)> _seenDamage = [];
     private (uint Target, DateTime Time, int Amount) _lastDamageTick;
+    //the healing reductions each player's heal over time was applied under: (target, status, source) -> reductions
+    private readonly Dictionary<(uint, uint, uint), (float Remaining, List<(uint Source, uint StatusId)> Reductions)> _tickReductions = [];
+    private readonly List<(uint Source, uint StatusId)> _healingDown = [];
+    private readonly HashSet<(uint, uint, uint)> _ticksSeen = [];
 
     private delegate void CCMatchEnd101Delegate(IntPtr p1, IntPtr p2, IntPtr p3, uint p4);
     [Signature("40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 ?? ?? ?? ?? 0F B6 42", DetourName = nameof(CCMatchEnd101Detour))]
@@ -200,6 +204,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 _currentMatchTimeline.PlayerHealingAnalytics = new();
                 _seenDamage.Clear();
                 _lastDamageTick = default;
+                _tickReductions.Clear();
                 _currentMatchTimeline.PlayerTargetedStatusAnalytics = new();
                 _currentMatchTimeline.NameIdTargetedStatusAnalytics = new();
             }
@@ -498,6 +503,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
                                 AddHealing(target.EntityId, HealingData.SacredClaim + HealingData.StatusOffset, amount, MissingHP(actor));
                             } else {
                                 AddHealing(casterEntityId, actionId, amount, MissingHP(isReflected ? actor : target));
+                                if(HealingData.ReducibleActions.Contains(actionId)) {
+                                    AddHealingReduced(amount, ReadHealingDown(isReflected ? actor : target));
+                                }
                             }
                             break;
                         case ActionEffectType.MpGain:
@@ -665,6 +673,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
                     AddTickHealing(target, amount, missing);
                 } else if(statusId != HealingData.SoleSurvivor) {
                     AddHealing(sourceEntityId, statusId + HealingData.StatusOffset, amount, missing);
+                    if(target != null && HealingData.OwnTicks.Contains(statusId)) {
+                        AddHealingReduced(amount, TickReductions(target, statusId, sourceEntityId));
+                    }
                 }
             }
 
@@ -1136,7 +1147,70 @@ internal class CrystallineConflictMatchManager : IDisposable {
         analytics.Healed += amount;
         analytics.Sources[sourceKey] = analytics.Sources.GetValueOrDefault(sourceKey) + amount;
         analytics.EffectiveSources ??= [];
+        analytics.ReducedStatuses ??= [];
         analytics.EffectiveSources[sourceKey] = analytics.EffectiveSources.GetValueOrDefault(sourceKey) + Math.Min(amount, missing);
+    }
+
+    private List<(uint Source, uint StatusId)> ReadHealingDown(IGameObject? obj) {
+        _healingDown.Clear();
+        if(obj is IBattleChara chara) {
+            foreach(var status in chara.StatusList) {
+                if(HealingData.HealingDown.Contains(status.StatusId)) {
+                    _healingDown.Add((status.SourceId, status.StatusId));
+                }
+            }
+        }
+        return _healingDown;
+    }
+
+    //a heal over time keeps the reductions its target had when it was applied, whatever they have when it ticks
+    private List<(uint Source, uint StatusId)> TickReductions(IGameObject target, uint statusId, uint sourceEntityId) {
+        if(_tickReductions.TryGetValue((target.EntityId, statusId, sourceEntityId), out var applied)) {
+            return applied.Reductions;
+        }
+        //not seen going up yet
+        return ReadHealingDown(target);
+    }
+
+    private void UpdateTickReductions(IPlayerCharacter pc) {
+        _ticksSeen.Clear();
+        List<(uint Source, uint StatusId)>? current = null;
+        foreach(var status in pc.StatusList) {
+            if(!HealingData.Ticks.ContainsKey(status.StatusId) && !HealingData.OwnTicks.Contains(status.StatusId)) continue;
+            var key = (pc.EntityId, status.StatusId, status.SourceId);
+            _ticksSeen.Add(key);
+            bool known = _tickReductions.TryGetValue(key, out var applied);
+            //new, or put up again
+            if(!known || status.RemainingTime > applied.Remaining + 1f) {
+                current ??= [.. ReadHealingDown(pc)];
+                applied.Reductions = current;
+            }
+            applied.Remaining = status.RemainingTime;
+            _tickReductions[key] = applied;
+        }
+        foreach(var key in _tickReductions.Keys.Where(x => x.Item1 == pc.EntityId && !_ticksSeen.Contains(x)).ToList()) {
+            _tickReductions.Remove(key);
+        }
+    }
+
+    //healing a healing reduction took away, for whoever applied the reduction
+    private void AddHealingReduced(double amount, List<(uint Source, uint StatusId)> reductions) {
+        var healing = _currentMatchTimeline?.PlayerHealingAnalytics;
+        if(healing == null || !_gatesOpen || _scoreboardPayloadReceived || amount <= 0 || reductions.Count == 0) {
+            return;
+        }
+        double share = HealingData.Reduced(amount, reductions.Count) / reductions.Count;
+        foreach(var reduction in reductions) {
+            if(!_playerAliases.TryGetValue(ResolvePlayerSource(reduction.Source), out var alias)) {
+                continue;
+            }
+            if(!healing.TryGetValue(alias, out var analytics)) {
+                analytics = new();
+                healing[alias] = analytics;
+            }
+            analytics.ReducedStatuses ??= [];
+            analytics.ReducedStatuses[reduction.StatusId] = analytics.ReducedStatuses.GetValueOrDefault(reduction.StatusId) + share;
+        }
     }
 
     //the shared heal-over-time tick has no source, so it is split between the statuses that cause it
@@ -1154,6 +1228,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
         foreach(var status in chara.StatusList) {
             if(HealingData.Ticks.TryGetValue(status.StatusId, out double usual)) {
                 AddHealing(status.SourceId, status.StatusId + HealingData.StatusOffset, amount * usual / weight, missing * usual / weight);
+                AddHealingReduced(amount * usual / weight, TickReductions(chara, status.StatusId, status.SourceId));
             }
         }
     }
@@ -1234,6 +1309,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
             //Respawning with invincibility will not reset flag to false
             //hence all shields casted on the platform thereafter will still be counted
             if(!invincible) _gatesOpen = true;
+            UpdateTickReductions(pc);
             _shieldTracker.Update(pc.EntityId, pc.MaxHp, pc.CurrentHp, pc.ShieldPercentage, statuses, delta, _gatesOpen && !completed);
         }
     }
