@@ -1,17 +1,11 @@
-using Dalamud.Plugin.Services;
-using Lumina.Excel.Sheets;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 
 namespace PvpStats.Helpers;
 
 /// <summary>What the shield tracker needs to know about barrier statuses.</summary>
-internal static partial class ShieldData {
-    /// <summary>Spawn-room invulnerability; everyone has it until the gates open.</summary>
-    public const uint Invincibility = 895;
-
+internal static class ShieldData {
     /// <summary>
     /// Companion status -> the barrier it puts back up each time one of its
     /// stacks is spent. Sage's Haima (PvP) is the only one in PvP.
@@ -35,8 +29,8 @@ internal static partial class ShieldData {
     //not read from game data: in about 4,100 cases where one barrier broke
     //while another was still up, the one that broke was the older of the two
     //only 53% of the time, while this single order explains 94% of them.
-    //Barriers seen only a handful of times are placed roughly; any that are
-    //not listed are used after these, oldest first.
+    //Barriers seen only a handful of times are placed roughly.
+    //This is also the list of barrier statuses: one that is not here is not tracked.
     private static readonly uint[] PriorityOrder = [
         4320, //Forte
         4115, //Tempera Grassa
@@ -80,21 +74,6 @@ internal static partial class ShieldData {
     public static readonly IReadOnlyDictionary<uint, int> Priority = PriorityOrder.Select((item, i) => (item, i))
          .ToFrozenDictionary(x => x.item, x => x.i);
 
-
-    //"A magicked barrier is nullifying damage.", "Lithified flesh is absorbing damage.", ...
-    [GeneratedRegex(@"nullif\w* (?:all |most |some )?damage(?! taken for)|barrier is|absorb\w* (?:all |most |some )?damage|barrier that|creating a barrier|barrier which", RegexOptions.IgnoreCase)]
-    private static partial Regex BarrierDescription();
-
-    /// <summary>Every status the game describes as a damage-absorbing barrier.</summary>
-    public static HashSet<uint> FindBarrierStatuses(IDataManager dataManager) {
-        HashSet<uint> barriers = [];
-        foreach(var status in dataManager.GetExcelSheet<Status>()) {
-            if(status.RowId == 0 || status.Name.IsEmpty) continue;
-            if(RestoredBy.ContainsKey(status.RowId)) continue;
-            if(BarrierDescription().IsMatch(status.Description.ExtractText())) {
-                barriers.Add(status.RowId);
-            }
-        }
-        return barriers;
-    }
+    /// <summary>Whether a status is a damage-absorbing barrier: one of those listed above.</summary>
+    public static bool IsBarrier(uint statusId) => Priority.ContainsKey(statusId);
 }

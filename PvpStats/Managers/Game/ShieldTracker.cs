@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace PvpStats.Helpers;
+namespace PvpStats.Managers.Game;
 
 /// <summary>
 /// Follows every player's shields from one frame to the next and reports
@@ -108,7 +108,7 @@ internal class ShieldTracker {
     /// <param name="shieldPercentage">The game's shield bar, 0-100.</param>
     /// <param name="statuses">Every status on the character, sources already resolved to players.</param>
     /// <param name="deltaSeconds">Time since the last call for this character.</param>
-    /// <param name="count">False to follow the shields without reporting (before the gates open).</param>
+    /// <param name="count">False to follow the shields without reporting (once the match is over).</param>
     public void Update(uint entityId, uint maxHp, uint hp, byte shieldPercentage, IReadOnlyList<StatusState> statuses, double deltaSeconds, bool count) {
         if(!_actors.TryGetValue(entityId, out var actor)) {
             actor = new();

@@ -44,13 +44,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
     //p3 = results packet + offset (ref to specific variable?)
     //p4 = ???
     //barriers
-    private readonly HashSet<uint> _barrierStatuses;
     private readonly ShieldTracker _shieldTracker;
     //entity id -> alias, as players can leave the object table
     private Dictionary<uint, string> _playerAliases = [];
     private DateTime _lastShieldUpdate = DateTime.UtcNow;
-    //for the whole match: set once anyone is seen without Invincibility, reset when the next match starts
-    private bool _gatesOpen;
 
     private delegate void CCMatchEnd101Delegate(IntPtr p1, IntPtr p2, IntPtr p3, uint p4);
     [Signature("40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 ?? ?? ?? ?? 0F B6 42", DetourName = nameof(CCMatchEnd101Detour))]
@@ -92,8 +89,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
         _plugin.ClientState.TerritoryChanged += OnTerritoryChanged;
         _plugin.InteropProvider.InitializeFromAttributes(this);
 
-        _barrierStatuses = ShieldData.FindBarrierStatuses(_plugin.DataManager);
-        _shieldTracker = new(_barrierStatuses.Contains, ShieldData.Priority, ShieldData.RestoredBy) {
+        _shieldTracker = new(ShieldData.IsBarrier, ShieldData.Priority, ShieldData.RestoredBy) {
             OnApplied = (giver, statusId) => {
                 if(GetShieldStatus(giver, statusId) is { } status) status.Applications++;
             },
@@ -196,7 +192,6 @@ internal class CrystallineConflictMatchManager : IDisposable {
             _scoreboardPayloadReceived = false;
             _shieldTracker.Reset();
             _playerAliases = [];
-            _gatesOpen = false;
             _plugin.Log.Information($"starting new match on {_currentMatch.Arena}");
             _plugin.DataQueue.QueueDataOperation(async () => {
                 await _plugin.CCCache.AddMatch(_currentMatch);
@@ -951,10 +946,8 @@ internal class CrystallineConflictMatchManager : IDisposable {
         List<ShieldTracker.StatusState> statuses = [];
         foreach(var pc in players) {
             statuses.Clear();
-            bool invincible = false;
             foreach(var status in pc.StatusList) {
                 if(status.StatusId == 0) continue;
-                if(status.StatusId == ShieldData.Invincibility) invincible = true;
                 //a pet's or turret's barrier belongs to its owner
                 uint source = status.SourceId;
                 if(!_playerAliases.ContainsKey(source)) {
@@ -963,12 +956,8 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 }
                 statuses.Add(new(status.StatusId, source, status.RemainingTime, status.Param));
             }
-            //barriers put up while waiting at the gates do not count. everyone has Invincibility until then;
-            //_gatesOpen is set to true the first time any player is seen without Invincibility
-            //Respawning with invincibility will not reset flag to false
-            //hence all shields casted on the platform thereafter will still be counted
-            if(!invincible) _gatesOpen = true;
-            _shieldTracker.Update(pc.EntityId, pc.MaxHp, pc.CurrentHp, pc.ShieldPercentage, statuses, delta, _gatesOpen && !completed);
+            //shields cast while waiting at the gates count too, like everything else in action analytics
+            _shieldTracker.Update(pc.EntityId, pc.MaxHp, pc.CurrentHp, pc.ShieldPercentage, statuses, delta, !completed);
         }
     }
 
