@@ -36,6 +36,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
     private bool _scoreboardPayloadReceived;
     private float _lastEventTimer;
     public Dictionary<uint, Dictionary<ushort, HashSet<uint>>>? _castTargets;
+    //entity id -> last MP seen while HP > 0
+    private Dictionary<uint, uint> _lastAliveMP = [];
+    //entity id -> last Guard cast
+    private Dictionary<uint, DateTime> _lastGuardCast = [];
     private DateTime _lastUpdate;
     private DateTime _lastPrint = DateTime.MinValue;
 
@@ -165,6 +169,8 @@ internal class CrystallineConflictMatchManager : IDisposable {
             }
 
             _castTargets = [];
+            _lastAliveMP = [];
+            _lastGuardCast = [];
             _lastEventTimer = -1f;
             _scoreboardPayloadReceived = false;
             _plugin.Log.Information($"starting new match on {_currentMatch.Arena}");
@@ -194,6 +200,8 @@ internal class CrystallineConflictMatchManager : IDisposable {
                     CreditedKiller = killerAlias,
                     CreditedKillerSnapshot = new(killerObj as IBattleChara),
                     VictimSnapshot = new(victimObj as IBattleChara),
+                    VictimLastAliveMP = _lastAliveMP.TryGetValue(victimObj.EntityId, out var lastMP) ? lastMP : null,
+                    VictimLastGuard = _lastGuardCast.TryGetValue(victimObj.EntityId, out var lastGuard) ? lastGuard : null,
                 });
             }
         } finally {
@@ -293,6 +301,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
             }
 
             if(actor is not IBattleChara) return;
+            if(actor is IPlayerCharacter && (actionId == (uint)KeyAction.Guard || actionId == (uint)KeyAction.Guard2)) {
+                _lastGuardCast[actor.EntityId] = now;
+            }
             if(actor is IBattleNpc) {
                 //attempt to retrieve owner in case of pet (summoner)
                 var owner = _plugin.ObjectTable.SearchByEntityId(actor?.OwnerId ?? 0);
@@ -934,6 +945,17 @@ internal class CrystallineConflictMatchManager : IDisposable {
         }
 
         if(_currentMatchTimeline != null) {
+
+            //last MP while alive, for knockouts
+            try {
+                foreach(var obj in _plugin.ObjectTable) {
+                    if(obj is IPlayerCharacter pc && pc.CurrentHp > 0) {
+                        _lastAliveMP[pc.EntityId] = pc.CurrentMp;
+                    }
+                }
+            } catch(Exception e) {
+                Plugin.Log2.Error(e, $"Error in tracking player MP");
+            }
 
             //crystal position
             try {
