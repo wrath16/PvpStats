@@ -45,12 +45,11 @@ internal class CrystallineConflictMatchManager : IDisposable {
     //p3 = results packet + offset (ref to specific variable?)
     //p4 = ???
     //barriers
-    private readonly HashSet<uint> _barrierStatuses;
     private readonly ShieldTracker _shieldTracker;
     //entity id -> alias, as players can leave the object table
     private Dictionary<uint, string> _playerAliases = [];
     private DateTime _lastShieldUpdate = DateTime.UtcNow;
-    //for the whole match: set once anyone is seen without Invincibility, reset when the next match starts
+    //the healing breakdown is compared with the game's HP Restored, which leaves out healing before the match starts
     private bool _gatesOpen;
     private readonly List<MitigationData.StatusOn> _targetMitigation = [];
     private readonly List<MitigationData.StatusOn> _attackerMitigation = [];
@@ -107,8 +106,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
         _plugin.ClientState.TerritoryChanged += OnTerritoryChanged;
         _plugin.InteropProvider.InitializeFromAttributes(this);
 
-        _barrierStatuses = ShieldData.FindBarrierStatuses(_plugin.DataManager);
-        _shieldTracker = new(_barrierStatuses.Contains, ShieldData.Priority, ShieldData.RestoredBy) {
+        _shieldTracker = new(ShieldData.IsBarrier, ShieldData.Priority, ShieldData.RestoredBy) {
             OnApplied = (giver, statusId) => {
                 if(GetShieldStatus(giver, statusId) is { } status) status.Applications++;
             },
@@ -1382,11 +1380,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
         List<ShieldTracker.StatusState> statuses = [];
         foreach(var pc in players) {
             statuses.Clear();
-            bool invincible = false;
             bool guardHalved = false;
             foreach(var status in pc.StatusList) {
                 if(status.StatusId == 0) continue;
-                if(status.StatusId == ShieldData.Invincibility) invincible = true;
                 if(status.StatusId == MitigationData.GuardHalved) guardHalved = true;
                 //a pet's or turret's barrier belongs to its owner
                 uint source = status.SourceId;
@@ -1396,18 +1392,14 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 }
                 statuses.Add(new(status.StatusId, source, status.RemainingTime, status.Param));
             }
-            //barriers put up while waiting at the gates do not count. everyone has Invincibility until then;
-            //_gatesOpen is set to true the first time any player is seen without Invincibility
-            //Respawning with invincibility will not reset flag to false
-            //hence all shields casted on the platform thereafter will still be counted
-            if(!invincible) _gatesOpen = true;
             if(!guardHalved) {
                 _guardHalved.Remove(pc.EntityId);
             } else if(_guardHalved.Add(pc.EntityId)) {
                 AddGuardCrack(now, pc.EntityId);
             }
             UpdateTickReductions(pc);
-            _shieldTracker.Update(pc.EntityId, pc.MaxHp, pc.CurrentHp, pc.ShieldPercentage, statuses, delta, _gatesOpen && !completed);
+            //shields cast while waiting at the gates count too, like everything else in action analytics
+            _shieldTracker.Update(pc.EntityId, pc.MaxHp, pc.CurrentHp, pc.ShieldPercentage, statuses, delta, !completed);
         }
     }
 
@@ -1418,6 +1410,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
         var director = (CrystallineConflictContentDirector*)EventFramework.Instance()->GetInstanceContentDirector();
         if(director == null) {
             return;
+        }
+        //this reads exactly -1 until the match has started
+        if(director->CrystalUnbindTimeRemaining != -1f) {
+            _gatesOpen = true;
         }
         if(_currentMatch?.IsCompleted ?? true && (_plugin.Condition[ConditionFlag.BetweenAreas] || _plugin.Condition[ConditionFlag.BetweenAreas51])) {
             return;
