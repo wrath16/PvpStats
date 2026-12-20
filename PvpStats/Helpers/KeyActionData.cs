@@ -9,6 +9,8 @@ public enum KeyActionKind {
     //bind and heavy
     Hinder = 2,
     Guard = 3,
+    //Shield Smite or Chain Stratagem halving an enemy's Guard
+    GuardCrack = 4,
 }
 
 /// <summary>
@@ -49,6 +51,17 @@ public static class KeyActionData {
         29735, //Guard
         29056, //Purify
     ];
+
+    //used on an enemy in Guard these halve it, and do not apply their usual effect
+    public static readonly HashSet<uint> GuardCrackActions = [
+        41430, //Shield Smite
+        29716, //Chain Stratagem
+    ];
+
+    /// <summary>How long before a Guard is seen halved the action that did it can have landed.</summary>
+    public const double GuardCrackSeconds = 1.0;
+    /// <summary>An action is seen when it is used and again when it lands. Only the first has the full animation lock.</summary>
+    public const float UseAnimationLock = 0.5f;
 
     public static readonly HashSet<uint> HardControl = [
         1343, //Stun

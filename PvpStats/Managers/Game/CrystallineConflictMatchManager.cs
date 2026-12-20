@@ -62,6 +62,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
     private readonly Dictionary<(uint, uint, uint), (float Remaining, List<(uint Source, uint StatusId)> Reductions)> _tickReductions = [];
     private readonly List<(uint Source, uint StatusId)> _healingDown = [];
     private readonly HashSet<(uint, uint, uint)> _ticksSeen = [];
+    //Shield Smite and Chain Stratagem seen on players lately, to tell who halved a Guard
+    private readonly List<(DateTime Time, string Actor, uint ActionId, uint Target, bool Landed)> _guardCrackHits = [];
+    //players whose Guard is halved right now
+    private readonly HashSet<uint> _guardHalved = [];
 
     private delegate void CCMatchEnd101Delegate(IntPtr p1, IntPtr p2, IntPtr p3, uint p4);
     [Signature("40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 ?? ?? ?? ?? 0F B6 42", DetourName = nameof(CCMatchEnd101Detour))]
@@ -216,6 +220,8 @@ internal class CrystallineConflictMatchManager : IDisposable {
             _shieldTracker.Reset();
             _playerAliases = [];
             _gatesOpen = false;
+            _guardCrackHits.Clear();
+            _guardHalved.Clear();
             _plugin.Log.Information($"starting new match on {_currentMatch.Arena}");
             _plugin.DataQueue.QueueDataOperation(async () => {
                 await _plugin.CCCache.AddMatch(_currentMatch);
@@ -559,6 +565,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
                     }
                 }
                 if(actorAlias != null && targetAlias != null && !isPet && target.EntityId != actor.EntityId) {
+                    if(KeyActionData.GuardCrackActions.Contains(actionId)) {
+                        _guardCrackHits.RemoveAll(x => (now - x.Time).TotalSeconds > KeyActionData.GuardCrackSeconds);
+                        _guardCrackHits.Add((now, actorAlias, actionId, target.EntityId, effectHeader->AnimationLock < KeyActionData.UseAnimationLock));
+                    }
                     if(KeyActionData.Defensives.Contains(actionId)) {
                         keyTargets.Add(targetAlias);
                     } else if(controlStatus != 0 || displaced) {
@@ -1070,6 +1080,27 @@ internal class CrystallineConflictMatchManager : IDisposable {
         }
     }
 
+    //a Guard was just halved: the Shield Smite or Chain Stratagem that landed on them last did it
+    private void AddGuardCrack(DateTime now, uint targetEntityId) {
+        var events = _currentMatchTimeline?.KeyActions;
+        if(events == null || _scoreboardPayloadReceived || !_playerAliases.TryGetValue(targetEntityId, out var target)) {
+            return;
+        }
+        var hits = _guardCrackHits.Where(x => x.Target == targetEntityId && (now - x.Time).TotalSeconds <= KeyActionData.GuardCrackSeconds).ToList();
+        if(hits.Count == 0) {
+            return;
+        }
+        //someone else's may have been used, but not landed yet, in between
+        var hit = hits.LastOrDefault(x => x.Landed, hits[^1]);
+        events.Add(new(now) {
+            ActionId = hit.ActionId,
+            Actor = hit.Actor,
+            Kind = KeyActionKind.GuardCrack,
+            StatusId = MitigationData.GuardHalved,
+            Targets = [target],
+        });
+    }
+
     private uint ResolvePlayerSource(uint source) {
         if(_playerAliases.ContainsKey(source)) return source;
         //a pet's or turret's effect belongs to its owner
@@ -1336,9 +1367,11 @@ internal class CrystallineConflictMatchManager : IDisposable {
         foreach(var pc in players) {
             statuses.Clear();
             bool invincible = false;
+            bool guardHalved = false;
             foreach(var status in pc.StatusList) {
                 if(status.StatusId == 0) continue;
                 if(status.StatusId == ShieldData.Invincibility) invincible = true;
+                if(status.StatusId == MitigationData.GuardHalved) guardHalved = true;
                 //a pet's or turret's barrier belongs to its owner
                 uint source = status.SourceId;
                 if(!_playerAliases.ContainsKey(source)) {
@@ -1352,6 +1385,11 @@ internal class CrystallineConflictMatchManager : IDisposable {
             //Respawning with invincibility will not reset flag to false
             //hence all shields casted on the platform thereafter will still be counted
             if(!invincible) _gatesOpen = true;
+            if(!guardHalved) {
+                _guardHalved.Remove(pc.EntityId);
+            } else if(_guardHalved.Add(pc.EntityId)) {
+                AddGuardCrack(now, pc.EntityId);
+            }
             UpdateTickReductions(pc);
             _shieldTracker.Update(pc.EntityId, pc.MaxHp, pc.CurrentHp, pc.ShieldPercentage, statuses, delta, _gatesOpen && !completed);
         }

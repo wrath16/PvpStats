@@ -101,6 +101,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         { KeyActionKind.CrowdControl, false },
         { KeyActionKind.Hinder, false },
         { KeyActionKind.Guard, false },
+        { KeyActionKind.GuardCrack, true },
     };
     private readonly Dictionary<uint, string> _statusNames = [];
     private List<MatchEvent> _consolidatedEvents = [];
@@ -321,6 +322,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 if(keyAction.StatusId != 0 && !_statusNames.ContainsKey(keyAction.StatusId)) {
                     var status = Plugin.DataManager.GetExcelSheet<Status>(ClientLanguage.English).GetRowOrDefault(keyAction.StatusId);
                     _statusNames[keyAction.StatusId] = status?.Name.ToString() ?? "";
+                    if(status != null) {
+                        _actionIcons.TryAdd(keyAction.StatusId + CrystallineConflictMatchTimeline.StatusIdOffset, status.Value.Icon);
+                    }
                 }
                 _consolidatedEvents.Add(keyAction);
             }
@@ -1463,6 +1467,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                         DrawKeyActionFilter("Crowd Control", KeyActionKind.CrowdControl, "Any action that landed a stun, silence, deep freeze, transformation, knockback or draw-in on an enemy.");
                         DrawKeyActionFilter("Bind and Heavy", KeyActionKind.Hinder, "Any action that landed a bind or heavy on an enemy.");
                         DrawKeyActionFilter("Guard and Purify", KeyActionKind.Guard, null);
+                        DrawKeyActionFilter("Guard Cracks", KeyActionKind.GuardCrack, "Shield Smite or Chain Stratagem used on an enemy in Guard, which halves what the Guard takes off.");
                     }
                 }
             }
@@ -1610,7 +1615,17 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 }
             }
         }
-        if(mEvent.StatusId != 0 && _statusNames.TryGetValue(mEvent.StatusId, out var statusName) && statusName.Length > 0) {
+        if(mEvent.Kind == KeyActionKind.GuardCrack) {
+            ImGui.SameLine();
+            ImGui.Text(" ");
+            if(_actionIcons.TryGetValue(mEvent.StatusId + CrystallineConflictMatchTimeline.StatusIdOffset, out var crackedIcon)) {
+                ImGui.SameLine();
+                //status icons are 3:4
+                ImGui.Image(Plugin.WindowManager.GetTextureHandle(crackedIcon), new Vector2(18, 24) * ImGuiHelpers.GlobalScale);
+            }
+            ImGui.SameLine();
+            ImGui.TextDisabled(" (Guard cracked)");
+        } else if(mEvent.StatusId != 0 && _statusNames.TryGetValue(mEvent.StatusId, out var statusName) && statusName.Length > 0) {
             ImGui.SameLine();
             ImGui.TextDisabled($" ({statusName})");
         }
