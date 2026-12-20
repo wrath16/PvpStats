@@ -11,6 +11,8 @@ public enum KeyActionKind {
     Guard = 3,
     //Shield Smite or Chain Stratagem halving an enemy's Guard
     GuardCrack = 4,
+    //a debuff that raises the damage an enemy takes
+    Vulnerability = 5,
 }
 
 /// <summary>
@@ -72,6 +74,20 @@ public static class KeyActionData {
         3023, //Hysteria
         3024, //Seduced
         3021, //Unguarded
+    ];
+
+    //debuffs that raise damage taken: any action that lands one on an enemy counts.
+    //Miracle of Nature does too but is crowd control first, and Relentless Shrapnel
+    //comes from a limit break, which the timeline already has
+    public static readonly HashSet<uint> Vulnerabilities = [
+        3154, //Chain Saw
+        4283, //Shield Smite
+        3029, //Onslaught
+        1406, //Chain Stratagem
+        1451, //Lord of Crowns
+        3113, //Toxikon
+        4303, //Dokumori
+        4111, //Clawed Muse
     ];
 
     public static readonly HashSet<uint> SoftControl = [

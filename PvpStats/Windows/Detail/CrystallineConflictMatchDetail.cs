@@ -102,6 +102,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         { KeyActionKind.Hinder, false },
         { KeyActionKind.Guard, false },
         { KeyActionKind.GuardCrack, true },
+        { KeyActionKind.Vulnerability, false },
     };
     private readonly Dictionary<uint, string> _statusNames = [];
     private List<MatchEvent> _consolidatedEvents = [];
@@ -1467,6 +1468,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                         DrawKeyActionFilter("Crowd Control", KeyActionKind.CrowdControl, "Any action that landed a stun, silence, deep freeze, transformation, knockback or draw-in on an enemy.");
                         DrawKeyActionFilter("Bind and Heavy", KeyActionKind.Hinder, "Any action that landed a bind or heavy on an enemy.");
                         DrawKeyActionFilter("Guard and Purify", KeyActionKind.Guard, null);
+                        DrawKeyActionFilter("Vulnerabilities", KeyActionKind.Vulnerability, "Any action that landed a debuff raising the damage an enemy takes: Shield Smite, Onslaught, Chain Stratagem, Toxikon, Dokumori and so on.");
                         DrawKeyActionFilter("Guard Cracks", KeyActionKind.GuardCrack, "Shield Smite or Chain Stratagem used on an enemy in Guard, which halves what the Guard takes off.");
                     }
                 }
@@ -1625,6 +1627,11 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             }
             ImGui.SameLine();
             ImGui.TextDisabled(" (Guard cracked)");
+        } else if(mEvent.Kind == KeyActionKind.Vulnerability) {
+            if(AmplificationData.Statuses.TryGetValue(mEvent.StatusId, out var vulnerability)) {
+                ImGui.SameLine();
+                ImGui.TextDisabled($" (+{vulnerability.Bonus * 100:0}% damage taken)");
+            }
         } else if(mEvent.StatusId != 0 && _statusNames.TryGetValue(mEvent.StatusId, out var statusName) && statusName.Length > 0) {
             ImGui.SameLine();
             ImGui.TextDisabled($" ({statusName})");
