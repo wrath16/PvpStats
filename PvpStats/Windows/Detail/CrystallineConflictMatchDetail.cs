@@ -736,8 +736,10 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             tableFlags -= ImGuiTableFlags.ScrollX;
         }
 
+        var drawShields = _shields != null && !Match.Flags.HasFlag(CCValidationFlag.UnvalidatedGameVersion);
+
         //hiding shield columns for old matches
-        var totalColumns = _shields == null ? 15 : 17;
+        var totalColumns = drawShields ? 17 : 15;
         using var table = ImRaii.Table($"postmatchplayers##{Match.Id}", totalColumns, tableFlags);
         if(!table) return;
         var widthStyle = Plugin.Configuration.StretchScoreboardColumns ?? false ? ImGuiTableColumnFlags.WidthStretch : ImGuiTableColumnFlags.WidthFixed;
@@ -750,7 +752,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         ImGui.TableSetupColumn("Damage Dealt", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)ScoreboardColumn.DamageDealt);
         ImGui.TableSetupColumn("Damage Taken", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)ScoreboardColumn.DamageTaken);
         ImGui.TableSetupColumn("HP Restored", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)ScoreboardColumn.HPRestored);
-        if (_shields != null) {
+        if (drawShields) {
             ImGui.TableSetupColumn("Total Shielding", widthStyle, ImGuiHelpers.GlobalScale * 70f, (uint)ScoreboardColumn.ShieldGiven);
             ImGui.TableSetupColumn("Effective Shielding", widthStyle, ImGuiHelpers.GlobalScale * 70f, (uint)ScoreboardColumn.ShieldEffective);
         }
@@ -788,7 +790,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         if(ImGui.TableNextColumn()) {
             ImGuiHelper.DrawTableHeader("HP\nRestored");
         }
-        if (_shields != null) {
+        if (drawShields) {
             if(ImGui.TableNextColumn()) {
                 ImGuiHelper.DrawTableHeader("Total\nShielding");
                 ImGuiHelper.WrappedTooltip("Every barrier the player cast, on anyone, whether or not it absorbed anything.\n\nWorked out from each player's shield gauge, which the game only gives as a whole percentage of max HP, so a single barrier can be off by a few hundred HP.");
@@ -854,7 +856,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 if(ImGui.TableNextColumn()) {
                     ImGuiHelper.DrawNumericCell($"{row.Value.HPRestored}", -11f);
                 }
-                if (_shields != null) {
+                if (drawShields) {
                     _teamShields.TryGetValue(row.Key, out var teamShields);
                     if(ImGui.TableNextColumn()) {
                         ImGuiHelper.DrawNumericCell($"{teamShields?.Given ?? 0:f0}", -11f);
@@ -926,7 +928,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             if(ImGui.TableNextColumn()) {
                 ImGuiHelper.DrawNumericCell($"{(ShowPercentages ? string.Format("{0:P1}", _playerContributions?[row.Key].HPRestored) : row.Value.HPRestored)}", -11f, textColor);
             }
-            if (_shields != null) {
+            if (drawShields) {
                 ShieldAnalytics? playerShields = null;
                 _shields?.TryGetValue(row.Key, out playerShields);
                 ShieldAnalytics? playerTeamShields = null;

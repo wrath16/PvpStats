@@ -153,9 +153,16 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 MatchType = MatchHelper.GetMatchType(dutyId),
                 PluginVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(),
             };
+
             unsafe {
                 if(Framework.Instance() != null) {
-                    _currentMatch.GameVersion = Framework.Instance()->GameVersionString;
+                    var gameVersion = Framework.Instance()->GameVersionString;
+                    _currentMatch.GameVersion = gameVersion;
+
+                    //new game patch since last plugin validation
+                    if(gameVersion != ValidationManager.ValidatedGameVersion) {
+                        _currentMatch.Flags |= CCValidationFlag.UnvalidatedGameVersion;
+                    }
                 }
             }
 
