@@ -31,6 +31,7 @@ internal class ShieldTracker {
     private const float ExpiryWindow = 0.75f;
     //how long an increase in the shield bar waits for its status to show up, and vice versa
     private const double LinkWindow = 0.5;
+    //differences in the shield bar smaller than this (in percent) are rounding noise and are ignored
     private const double Epsilon = 0.01;
     //the shield bar is in whole percent, so an increase smaller than this is rounding, not a new shield
     private const double RoundingPct = 1.0;
@@ -54,8 +55,18 @@ internal class ShieldTracker {
     }
 
     private class Actor {
+        //what is left of each shield on this player. an entry is added when the shield bar goes up:
+        //    1. if a status in Gains is waiting, it takes the increase, and the entry knows its status and giver
+        //    2. if not, the increase is kept as an unexplained entry (Unexplained = 0)
+        //an unexplained entry can be claimed within LinkWindow by a status that shows up,
+        //or merged into the entry that status already has
         public List<Shield> Shields = [];
+        //the statuses on this player last frame. compared with this frame's
+        //to tell which are newly applied and which are gone (broken or expired)
         public Dictionary<(uint Id, uint Source), StatusState> Statuses = [];
+        //shield statuses that just went up and are waiting for the shield bar to go up.
+        //the next increase in the bar goes to the latest one.
+        //entries made this way always know their status (Unexplained = -1)
         public List<(uint Id, uint Source, double Age)> Gains = [];
         //shields their owner just swapped for another: status -> seconds since
         public Dictionary<uint, double> Replaced = [];
@@ -212,7 +223,7 @@ internal class ShieldTracker {
             }
         }
 
-        //shields whose status went away
+        //shield statuses from last frame that are gone now: each either broke or expired
         foreach(var (key, previous) in actor.Statuses) {
             if(!_isBarrier(key.Id) || current.ContainsKey(key)) continue;
             var shield = actor.Shields.FirstOrDefault(x => x.StatusId == key.Id && x.Giver == key.Source);
@@ -223,12 +234,14 @@ internal class ShieldTracker {
         }
         actor.Statuses = current;
 
-        //the shield bar is truncated, so a non-zero reading is on average half a percent short
+        //Assumption: the shield bar is truncated, so a non-zero reading is on average half a percent short
         double level = shieldPercentage > 0 ? shieldPercentage + 0.5 : 0;
         double difference = level - actor.Shields.Sum(x => x.Pct);
 
+        //the shield bar no longer matches what the entries add up to: work out what was given or lost
         if(difference > Epsilon) {
             if(actor.Gains.Count > 0) {
+                //the status that went up last takes the increase
                 var gain = actor.Gains[^1];
                 actor.Gains.RemoveAt(actor.Gains.Count - 1);
                 var shield = actor.Shields.FirstOrDefault(x => x.StatusId == gain.Id && x.Giver == gain.Source);
@@ -248,7 +261,7 @@ internal class ShieldTracker {
                 waiting.Pct += difference;
             }
         } else if(difference < -Epsilon) {
-            double lost = -difference;
+            double lost = Math.Abs(difference);
             if(hp == 0) {
                 //died with it up
                 actor.Shields.Clear();
@@ -276,8 +289,13 @@ internal class ShieldTracker {
             if(lost > Epsilon && hp > 0) Absorbed(null, lost);
         }
 
-        actor.Shields.RemoveAll(x => x.Pct <= Epsilon && (x.Gone >= 0 || x.StatusId == 0)
-            || x.Gone > LinkWindow
-            || x.Unexplained > LinkWindow && x.Pct <= Epsilon);
+        actor.Shields.RemoveAll(x => {
+            bool depleted = x.Pct <= Epsilon;
+            bool isGone = x.Gone >= 0;
+            bool noStatus = x.StatusId == 0;
+            bool goneTooLong = x.Gone > LinkWindow;
+            bool unexplainedTooLong = x.Unexplained > LinkWindow;
+            return goneTooLong || depleted && (isGone || noStatus || unexplainedTooLong);
+        });
     }
 }

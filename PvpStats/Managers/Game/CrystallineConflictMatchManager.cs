@@ -962,6 +962,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
         }
 
         List<ShieldTracker.StatusState> statuses = [];
+        //snapshot ALL statuses on each player. the ones that are not shields are filtered out later
         foreach(var pc in players) {
             statuses.Clear();
             foreach(var status in pc.StatusList) {
