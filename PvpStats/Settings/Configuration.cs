@@ -38,6 +38,7 @@ public class Configuration : IPluginConfiguration {
     public bool ResizeableMatchWindow { get; set; } = true;
     public bool ShowBackgroundImage { get; set; } = true;
     public bool? StretchScoreboardColumns { get; set; }
+    public bool? ShowKnockoutResourcesCC { get; set; }
     public bool SizeFiltersToFit { get; set; } = false;
     public bool PersistWindowSizePerTab { get; set; } = true;
     public bool MinimizeWindow { get; set; } = true;
