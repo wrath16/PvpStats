@@ -932,6 +932,13 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             SetupTimelineTeamPoints();
         }
         ImGuiHelper.HelpMarker("Affects the ordering of action events and which character snapshots are shown on hover.");
+        ImGui.SameLine();
+        bool showKnockoutResources = Plugin.Configuration.ShowKnockoutResourcesCC ?? true;
+        if(ImGui.Checkbox("MP and Guard", ref showKnockoutResources)) {
+            Plugin.Configuration.ShowKnockoutResourcesCC = showKnockoutResources;
+            Plugin.DataQueue.QueueDataOperation(Plugin.Configuration.Save);
+        }
+        ImGuiHelper.HelpMarker("Show each player's MP and Guard availability when they were knocked out.");
 
         using var child = ImRaii.Child("timelineChild", ImGui.GetContentRegionAvail(), true);
         if(Match.DutyStartTime >= Match.MatchStartTime) {
@@ -1167,6 +1174,48 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         DrawPlayer(mEvent.Victim, false, mEvent.VictimSnapshot);
         ImGui.SameLine();
         ImGui.Text(".");
+        DrawKnockoutResources(mEvent);
+    }
+
+    //victim's MP and Guard availability at the time of a knockout
+    private void DrawKnockoutResources(KnockoutEvent mEvent) {
+        //older matches did not record these
+        if(mEvent.VictimLastAliveMP == null || !(Plugin.Configuration.ShowKnockoutResourcesCC ?? true)) {
+            return;
+        }
+        var mp = (uint)mEvent.VictimLastAliveMP;
+        ImGui.SameLine();
+        ImGui.TextColored(mp >= 2500 ? ImGuiColors.DalamudOrange : ImGuiColors.DalamudGrey3, $"   {mp} MP");
+        if(ImGui.IsItemHovered()) {
+            ImGuiHelper.WrappedTooltip($"MP when knocked out: {mp} / 10000.");
+        }
+
+        var guardRecast = TimeSpan.FromSeconds(30);
+        var sinceGuard = mEvent.Timestamp - mEvent.VictimLastGuard;
+        bool guardReady = sinceGuard == null || sinceGuard >= guardRecast;
+        var guardLeft = guardReady ? 0 : Math.Ceiling((guardRecast - sinceGuard!.Value).TotalSeconds);
+        var guardTooltip = guardReady ? "Guard was ready."
+            : $"Guard was on cooldown: {guardLeft}s left (used {sinceGuard!.Value.TotalSeconds:0.0}s before the knockout).";
+        ImGui.SameLine();
+        ImGui.Text(" ");
+        ImGui.SameLine();
+        using(ImRaii.PushStyle(ImGuiStyleVar.Alpha, 0.3f, !guardReady)) {
+            if(_actionIcons.TryGetValue((uint)KeyAction.Guard, out var guardIcon)) {
+                ImGui.Image(Plugin.WindowManager.GetTextureHandle(guardIcon), new Vector2(20 * ImGuiHelpers.GlobalScale));
+            } else {
+                ImGui.Text("Guard");
+            }
+        }
+        if(ImGui.IsItemHovered()) {
+            ImGuiHelper.WrappedTooltip(guardTooltip);
+        }
+        if(!guardReady) {
+            ImGui.SameLine();
+            ImGui.TextDisabled($" {guardLeft}s");
+            if(ImGui.IsItemHovered()) {
+                ImGuiHelper.WrappedTooltip(guardTooltip);
+            }
+        }
     }
 
     private void DrawEvent(CombinedActionEvent mEvent) {
