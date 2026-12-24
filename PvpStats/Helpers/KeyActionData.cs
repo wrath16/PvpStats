@@ -13,6 +13,8 @@ public enum KeyActionKind {
     GuardCrack = 4,
     //a debuff that raises the damage an enemy takes
     Vulnerability = 5,
+    //a medicine kit picked up off the ground
+    MedicineKit = 6,
 }
 
 /// <summary>

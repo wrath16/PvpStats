@@ -103,6 +103,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         { KeyActionKind.Guard, false },
         { KeyActionKind.GuardCrack, true },
         { KeyActionKind.Vulnerability, false },
+        { KeyActionKind.MedicineKit, true },
     };
     private readonly Dictionary<uint, string> _statusNames = [];
     private List<MatchEvent> _consolidatedEvents = [];
@@ -1480,6 +1481,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                         DrawKeyActionFilter("Bind and Heavy", KeyActionKind.Hinder, "Any action that landed a bind or heavy on an enemy.");
                         DrawKeyActionFilter("Guard and Purify", KeyActionKind.Guard, null);
                         DrawKeyActionFilter("Vulnerabilities", KeyActionKind.Vulnerability, "Any action that landed a debuff raising the damage an enemy takes: Shield Smite, Onslaught, Chain Stratagem, Toxikon, Dokumori and so on.");
+                        DrawKeyActionFilter("Medicine Kits", KeyActionKind.MedicineKit, "A medicine kit picked up off the ground.");
                         DrawKeyActionFilter("Guard Cracks", KeyActionKind.GuardCrack, "Shield Smite or Chain Stratagem used on an enemy in Guard, which halves what the Guard takes off.");
                     }
                 }
@@ -1647,13 +1649,14 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         using var style = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
         DrawPlayer((PlayerAlias)mEvent.Actor);
         ImGui.SameLine();
-        ImGui.Text(" used ");
+        bool medicineKit = mEvent.Kind == KeyActionKind.MedicineKit;
+        ImGui.Text(medicineKit ? " picked up " : " used ");
         ImGui.SameLine();
         if(_actionIcons.TryGetValue(mEvent.ActionId, out var icon)) {
             ImGui.Image(Plugin.WindowManager.GetTextureHandle(icon), new Vector2(24 * ImGuiHelpers.GlobalScale));
             ImGui.SameLine();
         }
-        ImGui.Text($" {_actionNames.GetValueOrDefault(mEvent.ActionId, "")}");
+        ImGui.Text(medicineKit ? " Medicine Kit" : $" {_actionNames.GetValueOrDefault(mEvent.ActionId, "")}");
         if(mEvent.Targets.Count > 0) {
             ImGui.SameLine();
             ImGui.Text(" on ");
@@ -2670,7 +2673,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 foreach(var fragment in playerNames) {
                     if(keyAction.Actor.Contains(fragment, StringComparison.OrdinalIgnoreCase)
                         || keyAction.Targets.Any(x => x.Contains(fragment, StringComparison.OrdinalIgnoreCase))
-                        || _actionNames.GetValueOrDefault(keyAction.ActionId, "").Contains(fragment, StringComparison.OrdinalIgnoreCase)) {
+                        || (keyAction.Kind == KeyActionKind.MedicineKit ? "Medicine Kit" : _actionNames.GetValueOrDefault(keyAction.ActionId, "")).Contains(fragment, StringComparison.OrdinalIgnoreCase)) {
                         filteredList.Add(mEvent);
                         break;
                     }
