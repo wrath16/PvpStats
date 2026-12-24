@@ -33,6 +33,7 @@ internal class ReplayRecorder {
     private readonly BinaryWriter _crystalWriter;
     private ReplayCodec.CrystalSample _lastCrystal;
     private bool _anyCrystal;
+    private readonly List<ReplayPickup> _pickups = [];
 
     public DateTime Start { get; }
 
@@ -78,6 +79,12 @@ internal class ReplayRecorder {
         }
     }
 
+    public void AddPickup(string alias, float time, float x, float z) {
+        lock(_lock) {
+            _pickups.Add(new() { Player = alias, Time = time, X = x, Z = z });
+        }
+    }
+
     /// <summary>A copy of everything recorded so far.</summary>
     public ReplayRecording Snapshot() {
         lock(_lock) {
@@ -89,6 +96,7 @@ internal class ReplayRecorder {
             }
             _crystalWriter.Flush();
             recording.Crystal = _anyCrystal ? _crystal.ToArray() : null;
+            recording.Pickups = [.. _pickups];
             return recording;
         }
     }
