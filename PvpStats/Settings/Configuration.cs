@@ -21,6 +21,8 @@ public class Configuration : IPluginConfiguration {
 
     public bool? EnableTimelineCC { get; set; }
     public bool? EnableActionAnalyticsCC { get; set; }
+    public bool? EnableEnhancedTrackingCC { get; set; }
+    public bool? ShowAdvancedScoreboardCC { get; set; }
     public bool? EnableTimelineFL { get; set; }
     public bool? EnableTimelineRW { get; set; }
 

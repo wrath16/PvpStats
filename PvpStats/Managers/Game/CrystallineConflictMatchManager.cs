@@ -189,6 +189,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
             }
 
             _currentMatchTimeline = null;
+            bool enhancedTracking = _plugin.Configuration.EnableEnhancedTrackingCC ?? true;
             if(_plugin.Configuration.EnableTimelineCC ?? true) {
                 _currentMatchTimeline ??= new();
                 _currentMatchTimeline.CrystalPosition = new();
@@ -204,7 +205,8 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 _currentMatchTimeline.LimitBreakCasts = new();
                 _currentMatchTimeline.LimitBreakEffects = new();
                 _currentMatchTimeline.MapEvents = new();
-                _currentMatchTimeline.KeyActions = new();
+                //the extra tracking behind the advanced scoreboard and timeline can be turned off as one
+                _currentMatchTimeline.KeyActions = enhancedTracking ? new() : null;
             }
 
             if(_plugin.Configuration.EnableActionAnalyticsCC ?? true) {
@@ -212,10 +214,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 _currentMatchTimeline.NameIdTargetedActionAnalytics = new();
                 _currentMatchTimeline.PlayerTargetedActionAnalytics = new();
                 _currentMatchTimeline.PlayerMedkitAnalytics = new();
-                _currentMatchTimeline.PlayerShieldAnalytics = new();
-                _currentMatchTimeline.PlayerMitigationAnalytics = new();
-                _currentMatchTimeline.PlayerAmplificationAnalytics = new();
-                _currentMatchTimeline.PlayerHealingAnalytics = new();
+                _currentMatchTimeline.PlayerShieldAnalytics = enhancedTracking ? new() : null;
+                _currentMatchTimeline.PlayerMitigationAnalytics = enhancedTracking ? new() : null;
+                _currentMatchTimeline.PlayerAmplificationAnalytics = enhancedTracking ? new() : null;
+                _currentMatchTimeline.PlayerHealingAnalytics = enhancedTracking ? new() : null;
                 _seenDamage.Clear();
                 _lastDamageTick = default;
                 _tickReductions.Clear();
