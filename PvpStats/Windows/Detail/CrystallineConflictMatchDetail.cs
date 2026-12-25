@@ -767,11 +767,8 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
             ImGui.SameLine();
         }
-        _teamQuickFilter.Draw();
+        //before the team filter: that is a table, and takes up the rest of the line
         if(_hasAdvancedData) {
-            using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
-                ImGui.SameLine();
-            }
             bool advanced = AdvancedScoreboard;
             if(ImGui.Checkbox("Advanced scoreboard", ref advanced)) {
                 Plugin.Configuration.ShowAdvancedScoreboardCC = advanced;
@@ -780,7 +777,11 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 _triggerScoreboardSort = true;
             }
             ImGuiHelper.HelpMarker("Tick to add the columns the plugin works out itself, beyond what the game's scoreboard gives: shielding, effective HP restored, damage mitigated and healing reduced, with their options.");
+            using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
+                ImGui.SameLine();
+            }
         }
+        _teamQuickFilter.Draw();
 
         if(_mitigation != null || _amplification != null || _hasHealingReduced || _healing != null) {
             ImGui.NewLine();
