@@ -9,6 +9,14 @@ namespace PvpStats.Managers;
 internal class ValidationManager {
     private Plugin _plugin;
 
+    //latest game version for which static game data (shield statuses, damage potencies etc.) can be trusted
+    public static string ValidatedGameVersion = "2026.11.25.0000.0000";
+
+    //null for currently valid period
+    public static List<(string PluginVersion, string? BreakingGameVersion)> ValidationPeriods = new() {
+        {("2.7.2.0", null) },
+    };
+
     public ValidationManager(Plugin plugin) {
         _plugin = plugin;
     }
@@ -57,6 +65,48 @@ internal class ValidationManager {
         await _plugin.CCCache.UpdateMatches(matches);
     }
 
+    //Clear Flags.UnvalidatedGameVersion if game version 
+    internal async Task BulkCCCheckValidatedGameVersion() {
+        var gameVersion = "";
+        unsafe {
+            if(FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance() != null) {
+                gameVersion = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance()->GameVersionString;
+            }
+        }
+        //check only when game data has been re-validated
+        if(gameVersion != ValidatedGameVersion) {
+            return;
+        }
+
+        var matches = _plugin.CCCache.Matches.Where(x => x.PluginVersion != null && x.GameVersion != null && x.Flags.HasFlag(CCValidationFlag.UnvalidatedGameVersion)).ToList();
+        if(matches.Count == 0) {
+            return;
+        }
+
+        Plugin.Log2.Information("Checking validation flag on Crystalline Conflict Matches...");
+
+        foreach(var match in matches) {
+            var pluginVersion = new Version(match.PluginVersion!);
+
+            (string PluginVersion, string? BreakingGameVersion)? validationPeriod = ValidationPeriods.LastOrDefault(x => {
+                var periodPluginVersion = new Version(x.PluginVersion);
+                return periodPluginVersion <= pluginVersion;
+            });
+
+            if(validationPeriod != null) {
+                var periodEnd = GameVersionToDateTime(validationPeriod.Value.BreakingGameVersion);
+                var matchGameVersion = GameVersionToDateTime(match.GameVersion);
+
+                //plugin version has valid game data for the given game version
+                if(periodEnd == null || matchGameVersion < periodEnd) {
+                    match.Flags &= ~CCValidationFlag.UnvalidatedGameVersion;
+                }
+            }
+        }
+
+        await _plugin.CCCache.UpdateMatches(matches);
+    }
+
     internal async Task SetCrystallineConflictMatchFlags() {
         var matches = _plugin.CCCache.Matches.Where(x => x.IsCompleted).ToList();
         if(matches.Count == 0) {
@@ -66,7 +116,7 @@ internal class ValidationManager {
         Plugin.Log2.Information("Setting Crystalline Conflict match flags...");
 
         foreach(var match in matches) {
-            match.Flags = CCValidationFlag.None;
+            //match.Flags = CCValidationFlag.None;
 
             //plugin and game version added v2.1.11.0, 2024-10-16
 
@@ -75,7 +125,7 @@ internal class ValidationManager {
                 pluginVersion = new Version(match.PluginVersion);
             }
 
-            DateTime gameVersionDate = match.GameVersionToDateTime() ?? DateTime.MinValue;
+            DateTime gameVersionDate = GameVersionToDateTime(match.GameVersion) ?? DateTime.MinValue;
 
             //Match flag 0: Invalid director
             //start: game version 2025-05-17
@@ -96,7 +146,7 @@ internal class ValidationManager {
         Plugin.Log2.Information("Setting Frontline match flags...");
 
         foreach(var match in matches) {
-            match.Flags = FLValidationFlag.None;
+            //match.Flags = FLValidationFlag.None;
 
             //plugin and game version added v2.1.11.0, 2024-10-16
 
@@ -105,7 +155,7 @@ internal class ValidationManager {
                 pluginVersion = new Version(match.PluginVersion);
             }
 
-            DateTime gameVersionDate = match.GameVersionToDateTime() ?? DateTime.MinValue;
+            DateTime gameVersionDate = GameVersionToDateTime(match.GameVersion) ?? DateTime.MinValue;
 
             //Match flag 0: Invalid director
             //start: game version 2025-05-17
@@ -126,7 +176,7 @@ internal class ValidationManager {
         Plugin.Log2.Information("Setting Rival Wings match flags...");
 
         foreach(var match in matches) {
-            match.Flags = RWValidationFlag.None;
+            //match.Flags = RWValidationFlag.None;
 
             //plugin and game version added v2.1.11.0, 2024-10-16
 
@@ -135,7 +185,7 @@ internal class ValidationManager {
                 pluginVersion = new Version(match.PluginVersion);
             }
 
-            DateTime gameVersionDate = match.GameVersionToDateTime() ?? DateTime.MinValue;
+            DateTime gameVersionDate = GameVersionToDateTime(match.GameVersion) ?? DateTime.MinValue;
 
             //Match flag 0: Possibly invalid ceruleum due to overflow
             //start: beginning
@@ -197,5 +247,23 @@ internal class ValidationManager {
             match.FlyingHighTime = null;
         }
         await _plugin.RWCache.UpdateMatches(matches);
+    }
+
+    public static DateTime? GameVersionToDateTime(string? gameVersion) {
+        DateTime gameVersionDate = DateTime.MinValue;
+        if(gameVersion != null) {
+            var splitString = gameVersion.Split(".");
+            if(splitString.Length >= 3) {
+                var year = int.Parse(splitString[0]);
+                var month = int.Parse(splitString[1]);
+                var day = int.Parse(splitString[2]);
+                //not sure how this will work if they release multiple versions on the same day
+                var hour = Math.Max(int.Parse(splitString[3]), 23);
+                var min = Math.Max(int.Parse(splitString[4]), 59);
+                gameVersionDate = new DateTime(year, month, day, hour, min, 0, DateTimeKind.Utc);
+                return gameVersionDate;
+            }
+        }
+        return null;
     }
 }

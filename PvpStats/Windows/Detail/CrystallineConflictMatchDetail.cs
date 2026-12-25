@@ -34,6 +34,26 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         Impact = 1
     }
 
+    private enum ScoreboardColumn : uint {
+        Name = 0,
+        HomeWorld,
+        Job,
+        Kills,
+        Deaths,
+        Assists,
+        DamageDealt,
+        DamageTaken,
+        HPRestored,
+        ShieldGiven,
+        ShieldEffective,
+        TimeOnCrystal,
+        DamageDealtPerKA,
+        DamageDealtPerLife,
+        DamageTakenPerLife,
+        HPRestoredPerLife,
+        KDA
+    }
+
     private static string[] SnapshotStyleOptions = ["On Cast", "On Impact"];
 
     //private Plugin _plugin;
@@ -98,6 +118,10 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     private Dictionary<string, Dictionary<uint, TargetedActionAnalytics>>? _targetedPlayerActionAnalytics;
     private Dictionary<uint, Dictionary<uint, TargetedActionAnalytics>>? _targetedNameIdActionAnalytics;
 
+    //barriers given and absorbed, per player and summed per team
+    private Dictionary<string, ShieldAnalytics>? _shields;
+    private readonly Dictionary<CrystallineConflictTeamName, ShieldAnalytics> _teamShields = [];
+
     bool _triggerSort = false;
 
     internal CrystallineConflictMatchDetail(Plugin plugin, CrystallineConflictMatch match) : base(plugin, plugin.CCCache, match) {
@@ -114,13 +138,13 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
 
         switch(match.MatchType) {
             default:
-                _defaultScoreboardSize = new Vector2(700, 680);
+                _defaultScoreboardSize = new Vector2(860, 680);
                 _defaultGraphSize = new Vector2(975, 900);
                 _defaultTimelineSize = new Vector2(700, 680);
                 _defaultCastsSize = new Vector2(975, 900);
                 break;
             case CrystallineConflictMatchType.Ranked:
-                _defaultScoreboardSize = new Vector2(700, 700);
+                _defaultScoreboardSize = new Vector2(860, 700);
                 _defaultGraphSize = new Vector2(975, 920);
                 _defaultTimelineSize = new Vector2(700, 700);
                 _defaultCastsSize = new Vector2(975, 920);
@@ -149,7 +173,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             _teamScoreboard = match.GetTeamScoreboards();
             _playerContributions = match.GetPlayerContributions();
         }
-        ScoreboardSort(0, ImGuiSortDirection.Ascending);
+        ScoreboardSort((uint)ScoreboardColumn.Name, ImGuiSortDirection.Ascending);
 
         _timeline = Plugin.CCCache.GetTimeline(Match);
 
@@ -323,6 +347,20 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             //    }
             //}
 
+            //setup shield analysis
+            _shields = _timeline.PlayerShieldAnalytics;
+            if(_shields != null) {
+                foreach(var player in Match.Players ?? []) {
+                    if(player.Team is not { } team || !_shields.TryGetValue(player.Alias, out var playerShields)) continue;
+                    if(!_teamShields.TryGetValue(team, out var teamShields)) {
+                        teamShields = new();
+                        _teamShields[team] = teamShields;
+                    }
+                    teamShields.Given += playerShields.Given;
+                    teamShields.Effective += playerShields.Effective;
+                    teamShields.Absorbed += playerShields.Absorbed;
+                }
+            }
 
             //add action icons and names to cache
             void addActionToCache(uint actionKey) {
@@ -697,24 +735,33 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         if(Plugin.Configuration.StretchScoreboardColumns ?? false) {
             tableFlags -= ImGuiTableFlags.ScrollX;
         }
-        using var table = ImRaii.Table($"postmatchplayers##{Match.Id}", 15, tableFlags);
+
+        var drawShields = _shields != null && !Match.Flags.HasFlag(CCValidationFlag.UnvalidatedGameVersion);
+
+        //hiding shield columns for old matches
+        var totalColumns = drawShields ? 17 : 15;
+        using var table = ImRaii.Table($"postmatchplayers##{Match.Id}", totalColumns, tableFlags);
         if(!table) return;
         var widthStyle = Plugin.Configuration.StretchScoreboardColumns ?? false ? ImGuiTableColumnFlags.WidthStretch : ImGuiTableColumnFlags.WidthFixed;
-        ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch, ImGuiHelpers.GlobalScale * 100f, 0);
-        ImGui.TableSetupColumn("Home World", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 110f, 1);
-        ImGui.TableSetupColumn("Job", widthStyle, ImGuiHelpers.GlobalScale * 50f, 2);
-        ImGui.TableSetupColumn("Kills", widthStyle, ImGuiHelpers.GlobalScale * 52f, (uint)"Kills".GetHashCode());
-        ImGui.TableSetupColumn("Deaths", widthStyle, ImGuiHelpers.GlobalScale * 52f, (uint)"Deaths".GetHashCode());
-        ImGui.TableSetupColumn("Assists", widthStyle, ImGuiHelpers.GlobalScale * 52f, (uint)"Assists".GetHashCode());
-        ImGui.TableSetupColumn("Damage Dealt", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)"DamageDealt".GetHashCode());
-        ImGui.TableSetupColumn("Damage Taken", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)"DamageTaken".GetHashCode());
-        ImGui.TableSetupColumn("HP Restored", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)"HPRestored".GetHashCode());
-        ImGui.TableSetupColumn("Time on Crystal", widthStyle, ImGuiHelpers.GlobalScale * 60f, (uint)"TimeOnCrystal".GetHashCode());
-        ImGui.TableSetupColumn("Damage Dealt per Kill/Assist", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 100f, (uint)"DamageDealtPerKA".GetHashCode());
-        ImGui.TableSetupColumn("Damage Dealt per Life", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 100f, (uint)"DamageDealtPerLife".GetHashCode());
-        ImGui.TableSetupColumn("Damage Taken per Life", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 100f, (uint)"DamageTakenPerLife".GetHashCode());
-        ImGui.TableSetupColumn("HP Restored per Life", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 100f, (uint)"HPRestoredPerLife".GetHashCode());
-        ImGui.TableSetupColumn("KDA Ratio", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 50f, (uint)"KDA".GetHashCode());
+        ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch, ImGuiHelpers.GlobalScale * 100f, (uint)ScoreboardColumn.Name);
+        ImGui.TableSetupColumn("Home World", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 110f, (uint)ScoreboardColumn.HomeWorld);
+        ImGui.TableSetupColumn("Job", widthStyle, ImGuiHelpers.GlobalScale * 50f, (uint)ScoreboardColumn.Job);
+        ImGui.TableSetupColumn("Kills", widthStyle, ImGuiHelpers.GlobalScale * 52f, (uint)ScoreboardColumn.Kills);
+        ImGui.TableSetupColumn("Deaths", widthStyle, ImGuiHelpers.GlobalScale * 52f, (uint)ScoreboardColumn.Deaths);
+        ImGui.TableSetupColumn("Assists", widthStyle, ImGuiHelpers.GlobalScale * 52f, (uint)ScoreboardColumn.Assists);
+        ImGui.TableSetupColumn("Damage Dealt", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)ScoreboardColumn.DamageDealt);
+        ImGui.TableSetupColumn("Damage Taken", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)ScoreboardColumn.DamageTaken);
+        ImGui.TableSetupColumn("HP Restored", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)ScoreboardColumn.HPRestored);
+        if (drawShields) {
+            ImGui.TableSetupColumn("Total Shielding", widthStyle, ImGuiHelpers.GlobalScale * 70f, (uint)ScoreboardColumn.ShieldGiven);
+            ImGui.TableSetupColumn("Effective Shielding", widthStyle, ImGuiHelpers.GlobalScale * 70f, (uint)ScoreboardColumn.ShieldEffective);
+        }
+        ImGui.TableSetupColumn("Time on Crystal", widthStyle, ImGuiHelpers.GlobalScale * 60f, (uint)ScoreboardColumn.TimeOnCrystal);
+        ImGui.TableSetupColumn("Damage Dealt per Kill/Assist", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 100f, (uint)ScoreboardColumn.DamageDealtPerKA);
+        ImGui.TableSetupColumn("Damage Dealt per Life", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 100f, (uint)ScoreboardColumn.DamageDealtPerLife);
+        ImGui.TableSetupColumn("Damage Taken per Life", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 100f, (uint)ScoreboardColumn.DamageTakenPerLife);
+        ImGui.TableSetupColumn("HP Restored per Life", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 100f, (uint)ScoreboardColumn.HPRestoredPerLife);
+        ImGui.TableSetupColumn("KDA Ratio", widthStyle | ImGuiTableColumnFlags.DefaultHide, ImGuiHelpers.GlobalScale * 50f, (uint)ScoreboardColumn.KDA);
 
         if(ImGui.TableNextColumn()) {
             ImGuiHelper.DrawTableHeader("Name", 0);
@@ -742,6 +789,16 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         }
         if(ImGui.TableNextColumn()) {
             ImGuiHelper.DrawTableHeader("HP\nRestored");
+        }
+        if (drawShields) {
+            if(ImGui.TableNextColumn()) {
+                ImGuiHelper.DrawTableHeader("Total\nShielding");
+                ImGuiHelper.WrappedTooltip("Every barrier the player cast, on anyone, whether or not it absorbed anything.\n\nWorked out from each player's shield gauge, which the game only gives as a whole percentage of max HP, so a single barrier can be off by a few hundred HP.");
+            }
+            if(ImGui.TableNextColumn()) {
+                ImGuiHelper.DrawTableHeader("Effective\nShielding");
+                ImGuiHelper.WrappedTooltip("Damage absorbed by barriers the player cast, on anyone.");
+            }
         }
         if(ImGui.TableNextColumn()) {
             ImGuiHelper.DrawTableHeader("Time on\nCrystal");
@@ -798,6 +855,15 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 }
                 if(ImGui.TableNextColumn()) {
                     ImGuiHelper.DrawNumericCell($"{row.Value.HPRestored}", -11f);
+                }
+                if (drawShields) {
+                    _teamShields.TryGetValue(row.Key, out var teamShields);
+                    if(ImGui.TableNextColumn()) {
+                        ImGuiHelper.DrawNumericCell($"{teamShields?.Given ?? 0:f0}", -11f);
+                    }
+                    if(ImGui.TableNextColumn()) {
+                        ImGuiHelper.DrawNumericCell($"{teamShields?.Effective ?? 0:f0}", -11f);
+                    }
                 }
                 if(ImGui.TableNextColumn()) {
                     ImGuiHelper.DrawNumericCell($"{ImGuiHelper.GetTimeSpanString(row.Value.TimeOnCrystal)}", -11f);
@@ -862,6 +928,24 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             if(ImGui.TableNextColumn()) {
                 ImGuiHelper.DrawNumericCell($"{(ShowPercentages ? string.Format("{0:P1}", _playerContributions?[row.Key].HPRestored) : row.Value.HPRestored)}", -11f, textColor);
             }
+            if (drawShields) {
+                ShieldAnalytics? playerShields = null;
+                _shields?.TryGetValue(row.Key, out playerShields);
+                ShieldAnalytics? playerTeamShields = null;
+                if(player?.Team is { } playerTeam) _teamShields.TryGetValue(playerTeam, out playerTeamShields);
+                if(ImGui.TableNextColumn()) {
+                    double given = playerShields?.Given ?? 0;
+                    double share = playerTeamShields?.Given > 0 ? given / playerTeamShields.Given : 0;
+                    ImGuiHelper.DrawNumericCell(ShowPercentages ? $"{share:P1}" : $"{given:f0}", -11f, textColor);
+                    DrawShieldTooltip(playerShields);
+                }
+                if(ImGui.TableNextColumn()) {
+                    double effective = playerShields?.Effective ?? 0;
+                    double share = playerTeamShields?.Effective > 0 ? effective / playerTeamShields.Effective : 0;
+                    ImGuiHelper.DrawNumericCell(ShowPercentages ? $"{share:P1}" : $"{effective:f0}", -11f, textColor);
+                    DrawShieldTooltip(playerShields);
+                }
+            }
             if(ImGui.TableNextColumn()) {
                 ImGuiHelper.DrawNumericCell($"{(ShowPercentages ? string.Format("{0:P1}", _playerContributions?[row.Key].TimeOnCrystal) : ImGuiHelper.GetTimeSpanString(row.Value.TimeOnCrystal))}", -11f, textColor);
             }
@@ -881,6 +965,23 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 ImGuiHelper.DrawNumericCell($"{string.Format("{0:0.00}", row.Value.KDA)}", -11f, textColor);
             }
         }
+    }
+
+    private void DrawShieldTooltip(ShieldAnalytics? shields) {
+        if(shields == null || shields.Statuses.Count == 0 || !ImGui.IsItemHovered()) {
+            return;
+        }
+        using var tooltip = ImRaii.Tooltip();
+        var statusSheet = Plugin.DataManager.GetExcelSheet<Status>();
+        foreach(var status in shields.Statuses.OrderByDescending(x => x.Value.Given)) {
+            var name = statusSheet.GetRowOrDefault(status.Key)?.Name.ToString() ?? $"Status {status.Key}";
+            var line = $"{name}: {status.Value.Effective:f0} absorbed of {status.Value.Given:f0} given";
+            if(status.Value.Applications > 0) {
+                line += $" ({status.Value.Applications}x, {status.Value.Effective / status.Value.Applications:f0} of {status.Value.Given / status.Value.Applications:f0} each)";
+            }
+            ImGui.TextUnformatted(line);
+        }
+        ImGui.TextUnformatted($"Barriers absorbed {shields.Absorbed:f0} damage for this player.");
     }
 
     private void DrawTimeline() {
@@ -1997,49 +2098,60 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         Func<KeyValuePair<PlayerAlias, CCScoreboardTally>, object> comparator = (r) => 0;
         Func<KeyValuePair<CrystallineConflictTeamName, CCScoreboardTally>, object> teamComparator = (r) => 0;
 
-        //0 = name
-        //1 = home world
-        //2 = job
-        if(columnId == 0) {
-            comparator = (r) => Match.Players.First(x => x.Alias.Equals(r.Key)).Alias.Name ?? "";
-            teamComparator = (r) => r.Key;
-        } else if(columnId == 1) {
-            comparator = (r) => Match.Players.First(x => x.Alias.Equals(r.Key)).Alias.HomeWorld ?? "";
-        } else if(columnId == 2) {
-            comparator = (r) => Match.Players.First(x => x.Alias.Equals(r.Key)).Job ?? 0;
-        } else {
-            bool propFound = false;
-            if(ShowPercentages && _playerContributions != null) {
-                var props = typeof(CCScoreboardDouble).GetProperties();
-                foreach(var prop in props) {
-                    var propId = prop.Name.GetHashCode();
-                    if((uint)propId == columnId) {
-                        //Plugin.Log.Debug($"sorting by {prop.Name}");
-                        comparator = (r) => prop.GetValue(_playerContributions[r.Key]) ?? 0;
-                        propFound = true;
-                        break;
-                    }
-                }
-            }
-            if(!propFound) {
-                var props = typeof(CCScoreboardTally).GetProperties();
-                var fields = typeof(CCScoreboardTally).GetFields();
-                List<MemberInfo> members = [.. props, .. fields];
-                //iterate to two levels
-                foreach(var member in members) {
-                    var propId = member.Name.GetHashCode();
-                    if((uint)propId == columnId) {
-                        if(member is PropertyInfo) {
-                            comparator = (r) => (member as PropertyInfo)!.GetValue(r.Value) ?? 0;
-                            teamComparator = (r) => (member as PropertyInfo)!.GetValue(r.Value) ?? 0;
-                        } else if(member is FieldInfo) {
-                            comparator = (r) => (member as FieldInfo)!.GetValue(r.Value) ?? 0;
-                            teamComparator = (r) => (member as FieldInfo)!.GetValue(r.Value) ?? 0;
+        // Sorting functions for specific column
+        switch((ScoreboardColumn)columnId) {
+            case ScoreboardColumn.Name:
+                comparator = (r) => Match.Players.First(x => x.Alias.Equals(r.Key)).Alias.Name ?? "";
+                teamComparator = (r) => r.Key;
+                break;
+            case ScoreboardColumn.HomeWorld:
+                comparator = (r) => Match.Players.First(x => x.Alias.Equals(r.Key)).Alias.HomeWorld ?? "";
+                break;
+            case ScoreboardColumn.Job:
+                comparator = (r) => Match.Players.First(x => x.Alias.Equals(r.Key)).Job ?? 0;
+                break;
+            case ScoreboardColumn.ShieldGiven:
+                comparator = (r) => _shields?.TryGetValue(r.Key, out var shields) == true ? shields.Given : 0d;
+                teamComparator = (r) => _teamShields.TryGetValue(r.Key, out var shields) ? shields.Given : 0d;
+                break;
+            case ScoreboardColumn.ShieldEffective:
+                comparator = (r) => _shields?.TryGetValue(r.Key, out var shields) == true ? shields.Effective : 0d;
+                teamComparator = (r) => _teamShields.TryGetValue(r.Key, out var shields) ? shields.Effective : 0d;
+                break;
+            default:
+                bool propFound = false;
+                if(ShowPercentages && _playerContributions != null) {
+                    var props = typeof(CCScoreboardDouble).GetProperties();
+                    foreach(var prop in props) {
+                        if (Enum.TryParse<ScoreboardColumn>(prop.Name, out var propId) &&
+                            (uint)propId == columnId
+                        ) {
+                            //Plugin.Log.Debug($"sorting by {prop.Name}");
+                            comparator = (r) => prop.GetValue(_playerContributions[r.Key]) ?? 0;
+                            propFound = true;
+                            break;
                         }
-                        break;
                     }
                 }
-            }
+                if(!propFound) {
+                    var members = typeof(CCScoreboardTally).GetMembers();
+                    //iterate to two levels
+                    foreach(var member in members) {
+                        if (Enum.TryParse<ScoreboardColumn>(member.Name, out var propId) &&
+                            (uint)propId == columnId
+                        ) {
+                            if(member is PropertyInfo) {
+                                comparator = (r) => (member as PropertyInfo)!.GetValue(r.Value) ?? 0;
+                                teamComparator = (r) => (member as PropertyInfo)!.GetValue(r.Value) ?? 0;
+                            } else if(member is FieldInfo) {
+                                comparator = (r) => (member as FieldInfo)!.GetValue(r.Value) ?? 0;
+                                teamComparator = (r) => (member as FieldInfo)!.GetValue(r.Value) ?? 0;
+                            }
+                            break;
+                        }
+                    }
+                }
+                break;
         }
 
         _scoreboard = direction == ImGuiSortDirection.Ascending ? _scoreboard.OrderBy(comparator).ToDictionary()
@@ -2184,12 +2296,23 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         //post match
         if(_scoreboard != null) {
             csv += "\n\n\n";
-            csv += "Name,HomeWorld,Job,Team,Kills,Deaths,Assists,Damage Dealt,Damage Taken,HP Restored,Time on Crystal,\n";
+            csv += "Name,HomeWorld,Job,Team,Kills,Deaths,Assists,Damage Dealt,Damage Taken,HP Restored,";
+            if (_shields != null) {
+                csv += "Total Shielding,Effective Shielding,";
+            }
+            csv += "Time on Crystal,\n";
             var players = Match.Players;
             foreach(var row in _scoreboard) {
                 var player = players.Where(x => x.Alias.Equals(row.Key)).FirstOrDefault();
+                ShieldAnalytics? playerShields = null;
+                _shields?.TryGetValue(row.Key, out playerShields);
                 csv += row.Key.Name + "," + row.Key.HomeWorld + "," + player?.Job + ",";
-                csv += player?.Team + "," + row.Value.Kills + "," + row.Value.Deaths + "," + row.Value.Assists + "," + row.Value.DamageDealt + "," + row.Value.DamageTaken + "," + row.Value.HPRestored + "," + row.Value.TimeOnCrystal + ",";
+                csv += player?.Team + "," + row.Value.Kills + "," + row.Value.Deaths + "," + row.Value.Assists + ",";
+                csv += row.Value.DamageDealt + "," + row.Value.DamageTaken + "," + row.Value.HPRestored + ",";
+                if(_shields != null) {
+                    csv += $"{playerShields?.Given ?? 0:f0},{playerShields?.Effective ?? 0:f0},";
+                }
+                csv += row.Value.TimeOnCrystal + ",";
                 csv += "\n";
             }
         }
