@@ -654,6 +654,14 @@ internal class ConfigWindow : Window {
                 _plugin.Configuration.Save();
             });
         }
+        bool enableEnhancedTrackingCC = _plugin.Configuration.EnableEnhancedTrackingCC ?? true;
+        if(ImGui.Checkbox("Crystalline Conflict Advanced Scoreboard and Timeline Tracking", ref enableEnhancedTrackingCC)) {
+            _plugin.Configuration.EnableEnhancedTrackingCC = enableEnhancedTrackingCC;
+            _plugin.DataQueue.QueueDataOperation(() => {
+                _plugin.Configuration.Save();
+            });
+        }
+        ImGuiHelper.HelpMarker("Shielding, damage mitigated, the healing breakdown and amplification for the advanced scoreboard, and defensives, crowd control and the other extra events on the timeline.");
         bool enableTimelineFL = _plugin.Configuration.EnableTimelineFL ?? true;
         if(ImGui.Checkbox("Frontline Timeline Tracking", ref enableTimelineFL)) {
             _plugin.Configuration.EnableTimelineFL = enableTimelineFL;
