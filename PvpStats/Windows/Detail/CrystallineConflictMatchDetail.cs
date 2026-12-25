@@ -794,6 +794,14 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         ImGui.Checkbox("###showTeamRows", ref ShowTeamRows);
         ImGui.SameLine();
         ImGui.Text("Show team totals");
+        using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
+            ImGui.SameLine();
+        }
+        _teamQuickFilter.Draw();
+
+        if(_mitigation != null || _amplification != null || _hasHealingReduced || _healing != null) {
+            ImGui.NewLine();
+        }
         if(_mitigation != null) {
             using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
                 ImGui.SameLine();
@@ -841,10 +849,6 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             }
             ImGuiHelper.HelpMarker("Every job has Recuperate and Standard-issue Elixir. Untick to leave what those two restored out of HP Restored and Effective HP Restored.\n\nHover a player's HP Restored to see where it came from.");
         }
-        using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
-            ImGui.SameLine();
-        }
-        _teamQuickFilter.Draw();
 
         var tableFlags = ImGuiTableFlags.Sortable | ImGuiTableFlags.Hideable | ImGuiTableFlags.Reorderable | ImGuiTableFlags.ScrollX | ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.PadOuterX;
         if(Plugin.Configuration.StretchScoreboardColumns ?? false) {
@@ -868,7 +872,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         ImGui.TableSetupColumn("Damage Taken", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)ScoreboardColumn.DamageTaken);
         ImGui.TableSetupColumn("HP Restored", widthStyle, ImGuiHelpers.GlobalScale * 65f, (uint)ScoreboardColumn.HPRestored);
         if(_hasEffectiveHealing) {
-            ImGui.TableSetupColumn("Effective HP Restored", widthStyle, ImGuiHelpers.GlobalScale * 80f, (uint)ScoreboardColumn.HPRestoredEffective);
+            ImGui.TableSetupColumn("Effective HP Restored", widthStyle, ImGuiHelpers.GlobalScale * 85f, (uint)ScoreboardColumn.HPRestoredEffective);
         }
         if (drawShields) {
             ImGui.TableSetupColumn("Total Shielding", widthStyle, ImGuiHelpers.GlobalScale * 70f, (uint)ScoreboardColumn.ShieldGiven);
