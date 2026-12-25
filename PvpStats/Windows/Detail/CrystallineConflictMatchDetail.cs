@@ -79,6 +79,8 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     private Vector2? _savedCastsSize;
     private bool _firstDraw = true;
     private ulong _scoreboardTicks = 0;
+    //2 and 1 while the window is being fitted again after the scoreboard's columns changed
+    private int _scoreboardRefit = 0;
     private readonly bool _easterEgg = false;
     private readonly CrystallineConflictMatchTimeline? _timeline;
     private Dictionary<string, MitigationAnalytics>? _mitigation;
@@ -692,8 +694,19 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                                     SetWindowSize(_savedScoreboardSize ?? _defaultScoreboardSize);
                                 }
                                 CurrentTab = "Scoreboard";
+                            } else if(_scoreboardRefit == 2) {
+                                //the columns changed. one narrow frame first: while the window fits itself it only ever grows
+                                Flags &= ~ImGuiWindowFlags.AlwaysAutoResize;
+                                SetWindowSize(new Vector2(SizeConstraints!.Value.MinimumSize.X, ImGui.GetWindowSize().Y / ImGuiHelpers.GlobalScale));
+                                _scoreboardRefit = 1;
+                            } else if(_scoreboardRefit == 1) {
+                                //then let it fit itself again, as when it was opened
+                                _scoreboardRefit = 0;
+                                _scoreboardTicks = 0;
+                                _savedScoreboardSize = null;
+                                Flags |= ImGuiWindowFlags.AlwaysAutoResize;
                             } else if(_scoreboardTicks >= 20) {
-                                _savedScoreboardSize ??= ImGui.GetWindowSize();
+                                _savedScoreboardSize ??= ImGui.GetWindowSize() / ImGuiHelpers.GlobalScale;
                                 Flags &= ~ImGuiWindowFlags.AlwaysAutoResize;
                             }
                             _scoreboardTicks++;
@@ -710,7 +723,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                                     SetWindowSize(_savedTimelineSize ?? _defaultTimelineSize);
                                     CurrentTab = "Timeline";
                                 }
-                                _savedTimelineSize = ImGui.GetWindowSize();
+                                _savedTimelineSize = ImGui.GetWindowSize() / ImGuiHelpers.GlobalScale;
                                 DrawTimeline();
                             }
                         }
@@ -722,7 +735,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                                     SetWindowSize(_savedGraphSize ?? _defaultGraphSize);
                                     CurrentTab = "Graphs";
                                 }
-                                _savedGraphSize = ImGui.GetWindowSize();
+                                _savedGraphSize = ImGui.GetWindowSize() / ImGuiHelpers.GlobalScale;
                                 DrawGraphs();
                             }
                         }
@@ -734,7 +747,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                                     SetWindowSize(_savedCastsSize ?? _defaultCastsSize);
                                     CurrentTab = "Actions";
                                 }
-                                _savedCastsSize = ImGui.GetWindowSize();
+                                _savedCastsSize = ImGui.GetWindowSize() / ImGuiHelpers.GlobalScale;
                                 DrawCasts();
                             }
                         }
@@ -767,7 +780,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
             ImGui.SameLine();
         }
-        //before the team filter: that is a table, and takes up the rest of the line
+        _teamQuickFilter.Draw();
+
+        //on its own line: the first line has to stay as narrow as the plain scoreboard
         if(_hasAdvancedData) {
             bool advanced = AdvancedScoreboard;
             if(ImGui.Checkbox("Advanced scoreboard", ref advanced)) {
@@ -775,13 +790,10 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 Plugin.DataQueue.QueueDataOperation(Plugin.Configuration.Save);
                 LoadAdvancedScoreboard();
                 _triggerScoreboardSort = true;
+                _scoreboardRefit = 2;
             }
             ImGuiHelper.HelpMarker("Tick to add the columns the plugin works out itself, beyond what the game's scoreboard gives: shielding, effective HP restored, damage mitigated and healing reduced, with their options.");
-            using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
-                ImGui.SameLine();
-            }
         }
-        _teamQuickFilter.Draw();
 
         if(_mitigation != null || _amplification != null || _hasHealingReduced || _healing != null) {
             ImGui.NewLine();
@@ -817,6 +829,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             bool showHealingReduced = Plugin.Configuration.ShowHealingReducedCC ?? false;
             if(ImGui.Checkbox("Healing Reduced", ref showHealingReduced)) {
                 Plugin.Configuration.ShowHealingReducedCC = showHealingReduced;
+                _scoreboardRefit = 2;
                 Plugin.DataQueue.QueueDataOperation(Plugin.Configuration.Save);
             }
             ImGuiHelper.HelpMarker("Tick to add the Healing Reduced column: the healing a player's Sole Survivor, Biolytic or Clawed Muse took away from enemies.");
@@ -843,7 +856,8 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
 
         //hiding columns old matches have no data for
         var totalColumns = 15 + (_hasEffectiveHealing ? 1 : 0) + (drawShields ? 2 : 0) + (_mitigation != null ? 1 : 0) + (ShowHealingReduced ? 1 : 0);
-        using var table = ImRaii.Table($"postmatchplayers##{Match.Id}", totalColumns, tableFlags);
+        //a table keeps which columns are shown by their position, so each set of columns needs its own id
+        using var table = ImRaii.Table($"postmatchplayers##{Match.Id}{totalColumns}", totalColumns, tableFlags);
         if(!table) return;
         var widthStyle = Plugin.Configuration.StretchScoreboardColumns ?? false ? ImGuiTableColumnFlags.WidthStretch : ImGuiTableColumnFlags.WidthFixed;
         ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch, ImGuiHelpers.GlobalScale * 100f, (uint)ScoreboardColumn.Name);
