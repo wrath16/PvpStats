@@ -99,10 +99,8 @@ internal class ValidationManager {
 
                 //plugin version has valid game data for the given game version
                 if(periodEnd == null || matchGameVersion < periodEnd) {
-
+                    match.Flags &= ~CCValidationFlag.UnvalidatedGameVersion;
                 }
-
-                match.Flags &= ~CCValidationFlag.UnvalidatedGameVersion;
             }
         }
 
