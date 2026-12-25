@@ -11,6 +11,7 @@ namespace PvpStats.Types.Match;
 public enum CCValidationFlag : ulong {
     None = 0,
     InvalidDirector = 1 << 0,       //no director data trustable
+    UnvalidatedGameVersion = 1 << 1,            //cannot trust shield/mitigation static data
 }
 
 public class CrystallineConflictMatch : PvpMatch {

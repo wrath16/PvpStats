@@ -277,6 +277,9 @@ public sealed class Plugin : IDalamudPlugin {
         //version update validations
         var ccValidationTask = Task.Run(async () => {
             await Validation.BulkCCUpdateValidatePlayerCount();
+            if(currentVersion != lastVersion) {
+                await Validation.BulkCCCheckValidatedGameVersion();
+            }
             if(lastVersion < new Version(2, 4, 0, 0)) {
                 await Validation.BulkUpdateCCMatchTypes();
             }
