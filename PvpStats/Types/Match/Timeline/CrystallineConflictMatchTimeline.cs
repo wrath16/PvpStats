@@ -39,6 +39,8 @@ internal class CrystallineConflictMatchTimeline : PvpMatchTimeline {
     public Dictionary<string, ActionAnalytics>? PlayerMedkitAnalytics { get; set; }
     //positions over time, for playing the match back
     public ReplayRecording? Replay { get; set; }
+    //player -> barriers given and absorbed
+    public Dictionary<string, ShieldAnalytics>? PlayerShieldAnalytics { get; set; }
 
     public CrystallineConflictMatchTimeline() : base() {
 
