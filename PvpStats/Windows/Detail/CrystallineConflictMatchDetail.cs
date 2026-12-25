@@ -780,12 +780,16 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         using(var _ = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing * 2.5f * ImGuiHelpers.GlobalScale)) {
             ImGui.SameLine();
         }
+        float teamFilterX = ImGui.GetCursorPosX();
         _teamQuickFilter.Draw();
 
-        //on its own line: the first line has to stay as narrow as the plain scoreboard
+        //to the right of the team filter. that is a table, which takes up the rest of the line,
+        //so this is placed by position: anything put after it would push the window wider
         if(_hasAdvancedData) {
+            float teamFilterWidth = 2 * (55f * ImGuiHelpers.GlobalScale + 2 * ImGui.GetStyle().CellPadding.X);
+            ImGui.SameLine(teamFilterX + teamFilterWidth + ImGui.GetStyle().ItemSpacing.X * 2.5f * ImGuiHelpers.GlobalScale);
             bool advanced = AdvancedScoreboard;
-            if(ImGui.Checkbox("Advanced scoreboard", ref advanced)) {
+            if(ImGui.Checkbox("Advanced", ref advanced)) {
                 Plugin.Configuration.ShowAdvancedScoreboardCC = advanced;
                 Plugin.DataQueue.QueueDataOperation(Plugin.Configuration.Save);
                 LoadAdvancedScoreboard();
@@ -1520,7 +1524,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
 
     /// <summary>
     /// Loads what the scoreboard's extra columns and options need. Nothing is
-    /// loaded unless "Advanced scoreboard" is ticked, so everything that hangs
+    /// loaded unless "Advanced" is ticked, so everything that hangs
     /// off these stays hidden.
     /// </summary>
     private void LoadAdvancedScoreboard() {
