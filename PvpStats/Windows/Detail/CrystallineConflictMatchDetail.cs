@@ -1495,13 +1495,15 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                         ImGui.TableNextColumn();
                         ImGui.TableNextColumn();
 
-                        DrawKeyActionFilter("Defensives", KeyActionKind.Defensive, "Defensive cooldowns: Guardian, the Warden's Paean, Heart of Corundum, Chiten and so on.");
-                        DrawKeyActionFilter("Crowd Control", KeyActionKind.CrowdControl, "Any action that landed a stun, silence, deep freeze, transformation, knockback or draw-in on an enemy.");
-                        DrawKeyActionFilter("Bind and Heavy", KeyActionKind.Hinder, "Any action that landed a bind or heavy on an enemy.");
-                        DrawKeyActionFilter("Guard and Purify", KeyActionKind.Guard, null);
-                        DrawKeyActionFilter("Vulnerabilities", KeyActionKind.Vulnerability, "Any action that landed a debuff raising the damage an enemy takes: Shield Smite, Onslaught, Chain Stratagem, Toxikon, Dokumori and so on.");
-                        DrawKeyActionFilter("Medicine Kits", KeyActionKind.MedicineKit, "A medicine kit picked up off the ground.");
-                        DrawKeyActionFilter("Guard Cracks", KeyActionKind.GuardCrack, "Shield Smite or Chain Stratagem used on an enemy in Guard, which halves what the Guard takes off.");
+                        if(_hasAdvancedData) {
+                            DrawKeyActionFilter("Defensives", KeyActionKind.Defensive, "Defensive cooldowns: Guardian, the Warden's Paean, Heart of Corundum, Chiten and so on.");
+                            DrawKeyActionFilter("Crowd Control", KeyActionKind.CrowdControl, "Any action that landed a stun, silence, deep freeze, transformation, knockback or draw-in on an enemy.");
+                            DrawKeyActionFilter("Bind and Heavy", KeyActionKind.Hinder, "Any action that landed a bind or heavy on an enemy.");
+                            DrawKeyActionFilter("Guard and Purify", KeyActionKind.Guard, null);
+                            DrawKeyActionFilter("Vulnerabilities", KeyActionKind.Vulnerability, "Any action that landed a debuff raising the damage an enemy takes: Shield Smite, Onslaught, Chain Stratagem, Toxikon, Dokumori and so on.");
+                            DrawKeyActionFilter("Medicine Kits", KeyActionKind.MedicineKit, "A medicine kit picked up off the ground.");
+                            DrawKeyActionFilter("Guard Cracks", KeyActionKind.GuardCrack, "Shield Smite or Chain Stratagem used on an enemy in Guard, which halves what the Guard takes off.");
+                        }
                     }
                 }
             }
