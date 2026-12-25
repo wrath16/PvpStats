@@ -47,6 +47,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
     //p2 = results packet
     //p3 = results packet + offset (ref to specific variable?)
     //p4 = ???
+    //replay
+    private const uint TacticalCrystalNameId = 11350;
+    private ReplayRecorder? _replayRecorder;
+    private DateTime _lastReplaySample;
     //barriers
     private readonly ShieldTracker _shieldTracker;
     //entity id -> alias, as players can leave the object table
@@ -203,6 +207,8 @@ internal class CrystallineConflictMatchManager : IDisposable {
             _lastGuardCast = [];
             _lastEventTimer = -1f;
             _scoreboardPayloadReceived = false;
+            _replayRecorder = (_plugin.Configuration.EnableReplayCC ?? true) ? new(DateTime.UtcNow) : null;
+            if(_replayRecorder != null) _currentMatchTimeline ??= new();
             _shieldTracker.Reset();
             _playerAliases = [];
             _plugin.Log.Information($"starting new match on {_currentMatch.Arena}");
@@ -301,6 +307,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
                     Impacts = 1,
                     Heal = amount
                 };
+                if(_replayRecorder is { } recorder && !(_currentMatch?.IsCompleted ?? true)) {
+                    recorder.AddPickup(alias, (float)(DateTime.UtcNow - recorder.Start).TotalSeconds, player.Position.X, player.Position.Z);
+                }
 
                 if(_currentMatchTimeline?.PlayerMedkitAnalytics != null && !_scoreboardPayloadReceived) {
                     if(!_currentMatchTimeline.PlayerMedkitAnalytics.TryAdd(alias, actionAnalytics)) {
@@ -681,6 +690,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
             if(ProcessMatchResults(resultsPacket)) {
                 await _plugin.CCCache.UpdateMatch(_currentMatch!);
                 if(_currentMatchTimeline != null) {
+                    if(_replayRecorder != null) _currentMatchTimeline.Replay = _replayRecorder.Snapshot();
                     await _plugin.Storage.UpdateCCTimeline(_currentMatchTimeline);
                 }
                 _ = _plugin.WindowManager.RefreshCCWindow();
@@ -705,6 +715,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
             if(ProcessMatchResults(resultsPacket)) {
                 await _plugin.CCCache.UpdateMatch(_currentMatch!);
                 if(_currentMatchTimeline != null) {
+                    if(_replayRecorder != null) _currentMatchTimeline.Replay = _replayRecorder.Snapshot();
                     await _plugin.Storage.UpdateCCTimeline(_currentMatchTimeline);
                 }
                 _ = _plugin.WindowManager.RefreshCCWindow();
@@ -723,6 +734,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
             _plugin.DataQueue.QueueDataOperation(async () => {
                 _plugin.Functions._opcodeMatchCount++;
                 if(_currentMatchTimeline != null) {
+                    if(_replayRecorder != null) _currentMatchTimeline.Replay = _replayRecorder.Snapshot();
                     await _plugin.Storage.UpdateCCTimeline(_currentMatchTimeline);
                 }
                 _currentMatch = null;
@@ -919,6 +931,27 @@ internal class CrystallineConflictMatchManager : IDisposable {
         return true;
     }
 
+    private void RecordReplay(DateTime now) {
+        var recorder = _replayRecorder;
+        if(recorder == null || (_currentMatch?.IsCompleted ?? true)) {
+            return;
+        }
+        if((now - _lastReplaySample).TotalSeconds < ReplayRecorder.Interval) {
+            return;
+        }
+        _lastReplaySample = now;
+        float time = (float)(now - recorder.Start).TotalSeconds;
+        foreach(var obj in _plugin.ObjectTable) {
+            if(obj is IPlayerCharacter pc) {
+                var world = _plugin.DataManager.GetExcelSheet<World>().GetRow(pc.HomeWorld.RowId).Name.ToString();
+                string alias = new PlayerAlias(pc.Name.ToString(), world);
+                recorder.AddPlayer(alias, pc.MaxHp, new(time, pc.Position.X, pc.Position.Z, pc.Rotation, pc.CurrentHp, pc.CurrentMp, pc.ShieldPercentage));
+            } else if(obj is IBattleNpc npc && npc.NameId == TacticalCrystalNameId) {
+                recorder.AddCrystal(new(time, npc.Position.X, npc.Position.Z));
+            }
+        }
+    }
+
     private ShieldAnalytics? GetShieldAnalytics(uint entityId) {
         var shields = _currentMatchTimeline?.PlayerShieldAnalytics;
         if(shields == null || !_playerAliases.TryGetValue(entityId, out var alias)) {
@@ -1046,6 +1079,13 @@ internal class CrystallineConflictMatchManager : IDisposable {
         }
 
         if(_currentMatchTimeline != null) {
+
+            //positions, for the replay
+            try {
+                RecordReplay(now);
+            } catch(Exception e) {
+                Plugin.Log2.Error(e, $"Error in recording replay");
+            }
 
             //barriers given and absorbed
             try {
