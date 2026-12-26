@@ -55,6 +55,7 @@ internal class CrystallineConflictReplayView {
     private readonly bool _hasKits;
     //kits are drawn with the Standard-issue Elixir's icon
     private readonly uint _kitIcon;
+    private readonly uint _heatWaveIcon;
     private readonly CrystallineConflictTeamName _leftTeam;
     private readonly CrystallineConflictTeamName _rightTeam;
     private readonly float _matchStart;
@@ -156,6 +157,7 @@ internal class CrystallineConflictReplayView {
         foreach(var circle in _markers.Where(x => x.Kind == ReplayMarkerKind.GeyserCircle)) {
             if(_heatWaves.Count == 0 || circle.Start > _heatWaves[^1] + ReplayMarkerData.HeatWaveLength + 5f) _heatWaves.Add(circle.Start);
         }
+        _heatWaveIcon = _plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Status>().GetRowOrDefault(ReplayMarkerData.HeatWave)?.Icon ?? 0;
         _hasKits = replay.Pickups != null;
         _kitIcon = _plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>().GetRowOrDefault((uint)Types.Action.KeyAction.Elixir)?.Icon ?? 0;
         var pickups = (replay.Pickups ?? []).OrderBy(x => x.Time).ToList();
@@ -474,6 +476,7 @@ internal class CrystallineConflictReplayView {
         }
 
         DrawGauge(drawList, origin, size);
+        if(_showArena) DrawHeatWave(drawList, origin, size, hovered);
         drawList.PopClipRect();
     }
 
@@ -523,16 +526,14 @@ internal class CrystallineConflictReplayView {
 
         //heat wave: a geyser in the middle of both sandpits. its healing circles are markers of their own
         foreach(float start in _heatWaves) {
-            float left = start + ReplayMarkerData.HeatWaveLength - _time;
-            if(_time < start || left <= 0) continue;
+            if(_time < start || _time >= start + ReplayMarkerData.HeatWaveLength) continue;
             foreach(var (x, z) in ReplayMarkerData.Sandpits) {
                 var point = toScreen(new(x, z));
                 float r = MathF.Max(zoom * ReplayMarkerData.GeyserRadius, small);
                 drawList.AddCircleFilled(point, r, 0x803C45E0, 32);
                 drawList.AddCircle(point, r, 0xFF3C45E0, 32, 1.5f);
-                Label(point + new Vector2(0, r + ImGui.GetTextLineHeight() / 2f + 2f), $"Heat wave {MathF.Ceiling(left):0}s");
                 if(canvasHovered && Vector2.Distance(mouse, point) <= r + 2f) {
-                    ImGui.SetTooltip("Geyser: hits for 15,000 and knocks back.\nHeat wave: everyone takes 5,000 every 3s. The blue circles around the geysers heal it back.");
+                    ImGui.SetTooltip("Geyser: hits for 15,000 and knocks back. The blue circles around it heal.");
                 }
             }
         }
@@ -777,6 +778,26 @@ internal class CrystallineConflictReplayView {
         Diamond(0.25f, Blue, false, 6f * scale);
         Diamond(0.75f, Red, false, 6f * scale);
         Diamond(0.5f + Math.Clamp(crystal, -100f, 100f) / 200f, crystal >= 0 ? Blue : Red, true, 8f * scale);
+    }
+
+    /// <summary>The Heat Wave status under the clock while one is going, with the seconds it has left, as the game shows a status.</summary>
+    private void DrawHeatWave(ImDrawListPtr drawList, Vector2 canvasOrigin, Vector2 canvasSize, bool canvasHovered) {
+        int current = _heatWaves.FindIndex(x => _time >= x && _time < x + ReplayMarkerData.HeatWaveLength);
+        if(current < 0 || _heatWaveIcon == 0) return;
+        float scale = ImGuiHelpers.GlobalScale;
+        Vector2 iconSize = new Vector2(27f, 36f) * scale;
+        //below the clock and the crystal's track
+        Vector2 min = new(canvasOrigin.X + (canvasSize.X - iconSize.X) / 2f, canvasOrigin.Y + 60f * scale);
+        drawList.AddImage(_plugin.WindowManager.GetTextureHandle(_heatWaveIcon), min, min + iconSize);
+        string left = $"{MathF.Ceiling(_heatWaves[current] + ReplayMarkerData.HeatWaveLength - _time):0}s";
+        var textSize = ImGui.CalcTextSize(left);
+        Vector2 position = min + new Vector2((iconSize.X - textSize.X) / 2f, iconSize.Y + 1f);
+        drawList.AddText(position + new Vector2(1), 0xFF000000, left);
+        drawList.AddText(position, 0xFFFFFFFF, left);
+        var mouse = ImGui.GetIO().MousePos;
+        if(canvasHovered && mouse.X >= min.X && mouse.X <= min.X + iconSize.X && mouse.Y >= min.Y && mouse.Y <= position.Y + textSize.Y) {
+            ImGui.SetTooltip("Heat Wave: everyone takes 5,000 every 3s.");
+        }
     }
 
     private void DrawRoster(Vector2 size) {

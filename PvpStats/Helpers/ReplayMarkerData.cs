@@ -49,6 +49,9 @@ public static class ReplayMarkerData {
     public const uint Landslip = 35754;
     public const uint SandpearlShroud = 35755;      //a geyser's healing circle
 
+    //statuses
+    public const uint HeatWave = 3754;
+
     /// <summary>BNpcName id -> what it is on the replay.</summary>
     public static readonly Dictionary<uint, ReplayMarkerKind> MarkerNpcs = new() {
         { BombCoreNameId, ReplayMarkerKind.Bomb },
