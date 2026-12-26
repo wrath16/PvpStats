@@ -18,6 +18,23 @@ public class ReplayRecording {
     public byte[]? Crystal { get; set; }
     /// <summary>Medicine kits picked up, in order. Null for matches recorded before these were kept.</summary>
     public List<ReplayPickup>? Pickups { get; set; }
+    /// <summary>Null for matches recorded before these were kept.</summary>
+    public List<ReplayMarker>? Markers { get; set; }
+}
+
+/// <summary>Something an arena event put on the map: a bomb, an orb, a tornado, a creature, or one of them casting.</summary>
+public class ReplayMarker {
+    public Helpers.ReplayMarkerKind Kind { get; set; }
+    /// <summary>The action, for a cast.</summary>
+    public uint Id { get; set; }
+    /// <summary>Seconds since <see cref="ReplayRecording.Start"/> it was first and last seen. For a cast, when it starts and lands.</summary>
+    public float Start { get; set; }
+    public float End { get; set; }
+    /// <summary>Where it first was.</summary>
+    public float X { get; set; }
+    public float Z { get; set; }
+    /// <summary>For things that move: time, X, Z, repeated.</summary>
+    public List<float>? Path { get; set; }
 }
 
 /// <summary>A medicine kit picked up off the ground.</summary>

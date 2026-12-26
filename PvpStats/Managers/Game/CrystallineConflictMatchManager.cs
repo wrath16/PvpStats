@@ -341,6 +341,11 @@ internal class CrystallineConflictMatchManager : IDisposable {
             $"hidden anim: {effectHeader->SourceSequence} counter: {effectHeader->GlobalSequence} rotation: {effectHeader->RotationInt} variation: {effectHeader->AnimationVariation}");
             }
 
+            //a trick floor flipping, for the replay
+            if(actionId == ReplayMarkerData.TatamiTwist && actor != null && _replayRecorder is { } replayRecorder) {
+                replayRecorder.AddFlip((float)(now - replayRecorder.Start).TotalSeconds, actor.Position.X, actor.Position.Z);
+            }
+
             if(actor is not IBattleChara) return;
             if(actor is IPlayerCharacter && (actionId == (uint)KeyAction.Guard || actionId == (uint)KeyAction.Guard2)) {
                 _lastGuardCast[actor.EntityId] = now;
@@ -931,6 +936,12 @@ internal class CrystallineConflictMatchManager : IDisposable {
         return true;
     }
 
+    private static void RecordArenaCast(ReplayRecorder recorder, IBattleNpc npc, ReplayMarkerKind kind, float time) {
+        if(!npc.IsCasting || npc.TotalCastTime <= 0) return;
+        float start = time - npc.CurrentCastTime;
+        recorder.SeeCast(npc.GameObjectId, kind, npc.CastActionId, start, start + npc.TotalCastTime, npc.Position.X, npc.Position.Z);
+    }
+
     private void RecordReplay(DateTime now) {
         var recorder = _replayRecorder;
         if(recorder == null || (_currentMatch?.IsCompleted ?? true)) {
@@ -948,8 +959,16 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 recorder.AddPlayer(alias, pc.MaxHp, new(time, pc.Position.X, pc.Position.Z, pc.Rotation, pc.CurrentHp, pc.CurrentMp, pc.ShieldPercentage));
             } else if(obj is IBattleNpc npc && npc.NameId == TacticalCrystalNameId) {
                 recorder.AddCrystal(new(time, npc.Position.X, npc.Position.Z));
+            } else if(obj is IBattleNpc arenaNpc && ReplayMarkerData.MarkerNpcs.TryGetValue(arenaNpc.NameId, out var npcKind)) {
+                recorder.SeeMarker(arenaNpc.GameObjectId, npcKind, time, arenaNpc.Position.X, arenaNpc.Position.Z);
+                RecordArenaCast(recorder, arenaNpc, ReplayMarkerKind.Cast, time);
+            } else if(obj is IBattleNpc geyser && geyser.NameId == ReplayMarkerData.GeyserNameId) {
+                if(geyser.CastActionId == ReplayMarkerData.SandpearlShroud) RecordArenaCast(recorder, geyser, ReplayMarkerKind.GeyserCircle, time);
+            } else if(obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && ReplayMarkerData.MarkerObjects.TryGetValue(obj.BaseId, out var objectKind)) {
+                recorder.SeeMarker(obj.GameObjectId, objectKind, time, obj.Position.X, obj.Position.Z);
             }
         }
+        recorder.EndSample(time);
     }
 
     private ShieldAnalytics? GetShieldAnalytics(uint entityId) {
