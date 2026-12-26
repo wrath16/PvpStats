@@ -45,7 +45,7 @@ internal class TimelineFullEditDetail<T> : Window where T : PvpMatchTimeline {
     public override void Draw() {
         using(var child = ImRaii.Child("scrolling", new Vector2(0, -(25 + ImGui.GetStyle().ItemSpacing.Y) * ImGuiHelpers.GlobalScale), false, ImGuiWindowFlags.AlwaysAutoResize)) {
             if(child) {
-                ImGui.InputTextMultiline("", ref _dataString, 999999, new Vector2(ImGui.GetContentRegionAvail().X, ImGui.GetContentRegionAvail().Y));
+                ImGui.InputTextMultiline("##timelineinput", ref _dataString, 999999, new Vector2(ImGui.GetContentRegionAvail().X, ImGui.GetContentRegionAvail().Y));
             }
         }
         if(ImGui.Button("Save and close")) {
