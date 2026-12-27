@@ -14,6 +14,11 @@ public class ReplayRecording {
     /// <summary>Player alias -> packed samples.</summary>
     public Dictionary<string, byte[]> Players { get; set; } = [];
     public Dictionary<string, uint> MaxHp { get; set; } = [];
+    /// <summary>
+    /// Player alias -> packed limit gauge (see <see cref="Helpers.LimitGaugeTrack"/>).
+    /// Null for matches recorded before this was kept; players whose gauge could not be read are missing.
+    /// </summary>
+    public Dictionary<string, byte[]>? LimitGauge { get; set; }
     /// <summary>The tactical crystal's packed samples.</summary>
     public byte[]? Crystal { get; set; }
     /// <summary>Medicine kits picked up, in order. Null for matches recorded before these were kept.</summary>

@@ -830,6 +830,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
         _plugin.Functions.CreateByteDump(p2, 0x400, "cc_match_results");
 #endif
         _scoreboardPayloadReceived = true;
+        if(_replayRecorder != null) Plugin.Log2.Information(_replayRecorder.DescribeLimitGauges());
 
         CrystallineConflictResultsPacket resultsPacket;
         unsafe {
@@ -855,6 +856,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
         _plugin.Functions.CreateByteDump(p2, 0x400, "spectated_cc_match_results");
 #endif
         _scoreboardPayloadReceived = true;
+        if(_replayRecorder != null) Plugin.Log2.Information(_replayRecorder.DescribeLimitGauges());
 
         CrystallineConflictResultsPacket resultsPacket;
         unsafe {
@@ -1096,10 +1098,14 @@ internal class CrystallineConflictMatchManager : IDisposable {
         }
         _lastReplaySample = now;
         float time = (float)(now - recorder.Start).TotalSeconds;
+        Dictionary<string, IPlayerCharacter> players = [];
+        string? localAlias = null;
         foreach(var obj in _plugin.ObjectTable) {
             if(obj is IPlayerCharacter pc) {
                 var world = _plugin.DataManager.GetExcelSheet<World>().GetRow(pc.HomeWorld.RowId).Name.ToString();
                 string alias = new PlayerAlias(pc.Name.ToString(), world);
+                players[alias] = pc;
+                if(pc.EntityId == _plugin.ObjectTable.LocalPlayer?.EntityId) localAlias = alias;
                 recorder.AddPlayer(alias, pc.MaxHp, new(time, pc.Position.X, pc.Position.Z, pc.Rotation, pc.CurrentHp, pc.CurrentMp, pc.ShieldPercentage));
             } else if(obj is IBattleNpc npc && npc.NameId == TacticalCrystalNameId) {
                 recorder.AddCrystal(new(time, npc.Position.X, npc.Position.Z));
@@ -1113,6 +1119,11 @@ internal class CrystallineConflictMatchManager : IDisposable {
             }
         }
         recorder.EndSample(time);
+        try {
+            recorder.SampleLimitGauges(_plugin.GameGui, time, players, localAlias);
+        } catch(Exception e) {
+            Plugin.Log2.Error(e, "Error in reading limit gauges");
+        }
     }
 
     private ShieldAnalytics? GetShieldAnalytics(uint entityId) {

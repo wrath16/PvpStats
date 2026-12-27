@@ -1,3 +1,5 @@
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Plugin.Services;
 using PvpStats.Types.Match.Timeline;
 using System;
 using System.Collections.Generic;
@@ -40,6 +42,8 @@ internal class ReplayRecorder {
     private readonly Dictionary<ulong, (ReplayMarker Marker, float Seen)> _live = [];
     //object id -> the cast being followed
     private readonly Dictionary<ulong, ReplayMarker> _casts = [];
+    private readonly LimitGaugeTrack _limitGauge = new();
+    private readonly LimitGaugeReader _limitGaugeReader = new();
     //seconds between kept positions of something that moves
     private const float PathInterval = 1f;
     //feathers turn sharp corners
@@ -74,6 +78,19 @@ internal class ReplayRecorder {
             ReplayCodec.Write(track.Writer, sample);
             track.Last = sample;
             track.Any = true;
+        }
+    }
+
+    /// <summary>Read everyone's limit gauge. Game thread only.</summary>
+    public void SampleLimitGauges(IGameGui gameGui, float time, IReadOnlyDictionary<string, IPlayerCharacter> players, string? localAlias) {
+        lock(_lock) {
+            _limitGaugeReader.Update(gameGui, _limitGauge, time, players, localAlias);
+        }
+    }
+
+    public string DescribeLimitGauges() {
+        lock(_lock) {
+            return _limitGaugeReader.Describe(_limitGauge);
         }
     }
 
@@ -158,6 +175,7 @@ internal class ReplayRecorder {
             }
             _crystalWriter.Flush();
             recording.Crystal = _anyCrystal ? _crystal.ToArray() : null;
+            recording.LimitGauge = _limitGauge.Pack();
             recording.Pickups = [.. _pickups];
             recording.Markers = [.. _markers.Select(x => new ReplayMarker {
                 Kind = x.Kind, Id = x.Id, Start = x.Start, End = x.End, X = x.X, Z = x.Z, Path = x.Path == null ? null : [.. x.Path],
