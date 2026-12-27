@@ -153,13 +153,6 @@ public static class ArenaEventData {
     public const float TornadoSeconds = 36f;
     /// <summary>A feather someone caught is gone 23s after it appears, any other after 25s.</summary>
     public const float FeatherCaughtSeconds = 24f;
-    /// <summary>
-    /// Until the launch each feather goes round one of these loops, either way: left, top, right and
-    /// bottom, in yalms.
-    /// </summary>
-    public static readonly (float X0, float Z0, float X1, float Z1)[] FeatherLoops = [
-        (-78.7f, 8.7f, -60.1f, 30f), (-28f, 0, 0, 17.1f), (0, -17.1f, 28f, 0), (60.1f, -30f, 78.7f, -8.7f),
-    ];
     /// <summary>An orb or a pile of gold stays in the object table this long after someone takes it.</summary>
     public const float TakenSeconds = 3.1f;
     public static bool IsTaken(ReplayMarkerKind kind) => kind is ReplayMarkerKind.BombOrb or ReplayMarkerKind.SwiftOrb or ReplayMarkerKind.Gold;

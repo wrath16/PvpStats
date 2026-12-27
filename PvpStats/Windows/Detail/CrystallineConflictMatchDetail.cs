@@ -84,6 +84,8 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     private readonly bool _easterEgg = false;
     private readonly CrystallineConflictMatchTimeline? _timeline;
     private CrystallineConflictReplayView? _replayView;
+    //a time was clicked in the timeline: go to the replay's tab
+    private bool _openReplay;
     private Vector2? _savedReplaySize;
     private static readonly Vector2 _defaultReplaySize = new(900, 800);
     private Dictionary<string, MitigationAnalytics>? _mitigation;
@@ -751,7 +753,8 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                         }
                     }
                     if(_timeline.Replay != null) {
-                        using(var tab = ImRaii.TabItem("Replay")) {
+                        using(var tab = ImRaii.TabItem("Replay", _openReplay ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None)) {
+                            _openReplay = false;
                             if(tab) {
                                 if(CurrentTab != "Replay") {
                                     SetWindowSize(_savedReplaySize ?? _defaultReplaySize);
@@ -1396,6 +1399,17 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                     var timeDiff = Match.MatchStartTime - matchEvent.Timestamp;
                     ImGui.AlignTextToFramePadding();
                     ImGuiHelper.DrawNumericCell($"{ImGuiHelper.GetTimeSpanString(timeDiff ?? TimeSpan.Zero)} : ");
+                    if(_timeline?.Replay != null) {
+                        if(ImGui.IsItemHovered()) {
+                            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                            ImGui.SetTooltip("Show this moment in the replay");
+                        }
+                        if(ImGui.IsItemClicked()) {
+                            _replayView ??= new(Plugin, Match, _timeline);
+                            _replayView.Seek(matchEvent.Timestamp);
+                            _openReplay = true;
+                        }
+                    }
                     ImGui.TableNextColumn();
                     ImGuiHelper.DrawNumericCell($"{_consolidatedEventTeamPoints[i].Astra:0.0}", 0f, astraColor);
                     ImGui.TableNextColumn();

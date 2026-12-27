@@ -302,6 +302,9 @@ internal class CrystallineConflictReplayView {
     //brighter once the limit break is ready
     private static uint LimitGaugeColor(float gauge) => gauge >= 1f ? 0xFF4FE3FF : 0xFF1E8CDC;
 
+    /// <summary>Go to a moment of the match.</summary>
+    public void Seek(DateTime at) => _time = Math.Clamp((float)(at - _start).TotalSeconds, _begin, _end);
+
     public void Draw() {
         if(_tracks.Count == 0) {
             ImGui.TextUnformatted("No replay was recorded for this match.");
@@ -692,11 +695,7 @@ internal class CrystallineConflictReplayView {
                     break;
                 case ReplayMarkerKind.Feather:
                     float launch = marker.Start + ArenaEventData.FeatherSeconds - _time;
-                    if(launch > 0) {
-                        var (x0, z0, x1, z1) = ArenaEventData.FeatherLoops.MinBy(x => Vector2.Distance(new((x.X0 + x.X1) / 2f, (x.Z0 + x.Z1) / 2f), new(marker.X, marker.Z)));
-                        drawList.AddRect(toScreen(new(x0, z0)), toScreen(new(x1, z1)), 0x60FFFFFF, 0, ImDrawFlags.None, 1.5f);
-                    }
-                    //older recordings only have where it first was, so just its loop is shown
+                    //older recordings only have where it first was
                     if(marker.Path == null) break;
                     if(launch <= 0 && _catches.TryGetValue(marker, out var caught)) {
                         Label(point - new Vector2(0, big + 8f), caught.Alias.Name, ImGui.GetColorU32(caught.Friendly ? _plugin.Configuration.Colors.CCPlayerTeam : _plugin.Configuration.Colors.CCEnemyTeam));
