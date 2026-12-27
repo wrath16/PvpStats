@@ -42,6 +42,8 @@ internal class ReplayRecorder {
     private readonly Dictionary<ulong, ReplayMarker> _casts = [];
     //seconds between kept positions of something that moves
     private const float PathInterval = 1f;
+    //feathers turn sharp corners
+    private const float FeatherPathInterval = 0.4f;
 
     public DateTime Start { get; }
 
@@ -97,12 +99,12 @@ internal class ReplayRecorder {
     public void SeeMarker(ulong id, ReplayMarkerKind kind, float time, float x, float z) {
         lock(_lock) {
             if(!_live.TryGetValue(id, out var live) || live.Marker.Kind != kind) {
-                live = (new() { Kind = kind, Start = time, X = x, Z = z, Path = ReplayMarkerData.Moves(kind) ? [time, x, z] : null }, time);
+                live = (new() { Kind = kind, Start = time, X = x, Z = z, Path = ArenaEventData.Moves(kind) ? [time, x, z] : null }, time);
                 _markers.Add(live.Marker);
             }
             live.Marker.End = time;
             var path = live.Marker.Path;
-            if(path != null && time - path[^3] >= PathInterval && (MathF.Abs(path[^2] - x) > 0.1f || MathF.Abs(path[^1] - z) > 0.1f)) {
+            if(path != null && time - path[^3] >= (kind == ReplayMarkerKind.Feather ? FeatherPathInterval : PathInterval) - 0.05f && (MathF.Abs(path[^2] - x) > 0.1f || MathF.Abs(path[^1] - z) > 0.1f)) {
                 path.Add(time);
                 path.Add(x);
                 path.Add(z);
@@ -115,7 +117,7 @@ internal class ReplayRecorder {
     public void AddFlip(float time, float x, float z) {
         lock(_lock) {
             if(_markers.Any(m => m.Kind == ReplayMarkerKind.Flip && MathF.Abs(m.Start - time) < 1f && MathF.Abs(m.X - x) < 1f && MathF.Abs(m.Z - z) < 1f)) return;
-            _markers.Add(new() { Kind = ReplayMarkerKind.Flip, Start = time, End = time + ReplayMarkerData.TrickFloorFlipSeconds, X = x, Z = z });
+            _markers.Add(new() { Kind = ReplayMarkerKind.Flip, Start = time, End = time + ArenaEventData.TrickFloorFlipSeconds, X = x, Z = z });
         }
     }
 

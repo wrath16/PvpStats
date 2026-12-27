@@ -396,7 +396,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
             }
 
             //a trick floor flipping, for the replay
-            if(actionId == ReplayMarkerData.TatamiTwist && actor != null && _replayRecorder is { } replayRecorder) {
+            if(actionId == ArenaEventData.TatamiTwist && actor != null && _replayRecorder is { } replayRecorder) {
                 replayRecorder.AddFlip((float)(now - replayRecorder.Start).TotalSeconds, actor.Position.X, actor.Position.Z);
             }
 
@@ -1103,12 +1103,12 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 recorder.AddPlayer(alias, pc.MaxHp, new(time, pc.Position.X, pc.Position.Z, pc.Rotation, pc.CurrentHp, pc.CurrentMp, pc.ShieldPercentage));
             } else if(obj is IBattleNpc npc && npc.NameId == TacticalCrystalNameId) {
                 recorder.AddCrystal(new(time, npc.Position.X, npc.Position.Z));
-            } else if(obj is IBattleNpc arenaNpc && ReplayMarkerData.MarkerNpcs.TryGetValue(arenaNpc.NameId, out var npcKind)) {
+            } else if(obj is IBattleNpc arenaNpc && ArenaEventData.MarkerNpcs.TryGetValue(arenaNpc.NameId, out var npcKind)) {
                 recorder.SeeMarker(arenaNpc.GameObjectId, npcKind, time, arenaNpc.Position.X, arenaNpc.Position.Z);
                 RecordArenaCast(recorder, arenaNpc, ReplayMarkerKind.Cast, time);
-            } else if(obj is IBattleNpc geyser && geyser.NameId == ReplayMarkerData.GeyserNameId) {
-                if(geyser.CastActionId == ReplayMarkerData.SandpearlShroud) RecordArenaCast(recorder, geyser, ReplayMarkerKind.GeyserCircle, time);
-            } else if(obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && ReplayMarkerData.MarkerObjects.TryGetValue(obj.BaseId, out var objectKind)) {
+            } else if(obj is IBattleNpc geyser && geyser.NameId == ArenaEventData.GeyserNameId) {
+                if(geyser.CastActionId == ArenaEventData.SandpearlShroud) RecordArenaCast(recorder, geyser, ReplayMarkerKind.GeyserCircle, time);
+            } else if(obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && ArenaEventData.MarkerObjects.TryGetValue(obj.BaseId, out var objectKind)) {
                 recorder.SeeMarker(obj.GameObjectId, objectKind, time, obj.Position.X, obj.Position.Z);
             }
         }

@@ -48,14 +48,19 @@ internal class CrystallineConflictReplayView {
     private readonly List<(float Time, string Text, bool Friendly)> _knockouts = [];
     private readonly List<Kit> _kits = [];
     private readonly List<ReplayMarker> _markers = [];
-    //when each heat wave begins
+    //when each heat wave begins, from the timeline's arena events
     private readonly List<float> _heatWaves = [];
+    //when each set of feathers appears: the launch comes after, then the tornadoes
+    private readonly List<float> _winds = [];
+    //a feather someone caught -> who
+    private readonly Dictionary<ReplayMarker, Track> _catches = [];
     //each time a sandpit creature is up
     private readonly List<(ReplayMarkerKind Kind, Vector2 Position, float From, float To)> _creatures = [];
     private readonly bool _hasKits;
     //kits are drawn with the Standard-issue Elixir's icon
     private readonly uint _kitIcon;
     private readonly uint _heatWaveIcon;
+    private readonly uint _windIcon;
     private readonly CrystallineConflictTeamName _leftTeam;
     private readonly CrystallineConflictTeamName _rightTeam;
     private readonly float _matchStart;
@@ -135,13 +140,13 @@ internal class CrystallineConflictReplayView {
 
         foreach(var marker in (replay.Markers ?? []).OrderBy(x => x.Start)) {
             //the creatures are drawn from their casts instead
-            if(ReplayMarkerData.IsSandpitCreature(marker.Kind)) continue;
+            if(ArenaEventData.IsSandpitCreature(marker.Kind)) continue;
             if(marker.Kind == ReplayMarkerKind.Cast) {
                 //the bombs' own casts are left out: their fuse counts them down
-                if(!ReplayMarkerData.Casts.TryGetValue(marker.Id, out var cast)) continue;
-                if(ReplayMarkerData.IsSandpitCreature(cast.Caster)) {
+                if(!ArenaEventData.Casts.TryGetValue(marker.Id, out var cast)) continue;
+                if(ArenaEventData.IsSandpitCreature(cast.Caster)) {
                     Vector2 position = new(marker.X, marker.Z);
-                    float from = marker.Start - ReplayMarkerData.CreatureBeforeSeconds, to = marker.End + ReplayMarkerData.CreatureAfterSeconds;
+                    float from = marker.Start - ArenaEventData.CreatureBeforeSeconds, to = marker.End;
                     //the antlion casts twice at once
                     int same = _creatures.FindIndex(x => x.Kind == cast.Caster && Vector2.Distance(x.Position, position) < 2f && from <= x.To && to >= x.From);
                     if(same >= 0) {
@@ -153,11 +158,21 @@ internal class CrystallineConflictReplayView {
             }
             _markers.Add(marker);
         }
-        //the first healing circles come as it begins
-        foreach(var circle in _markers.Where(x => x.Kind == ReplayMarkerKind.GeyserCircle)) {
-            if(_heatWaves.Count == 0 || circle.Start > _heatWaves[^1] + ReplayMarkerData.HeatWaveLength + 5f) _heatWaves.Add(circle.Start);
+        foreach(var arenaEvent in timeline.ArenaEvents ?? []) {
+            if(arenaEvent.Kind == ArenaEventKind.HeatWave) _heatWaves.Add((float)(arenaEvent.Timestamp - replay.Start).TotalSeconds);
         }
-        _heatWaveIcon = _plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Status>().GetRowOrDefault(ReplayMarkerData.HeatWave)?.Icon ?? 0;
+        if(_heatWaves.Count == 0) {
+            //the first healing circles come as it begins
+            foreach(var circle in _markers.Where(x => x.Kind == ReplayMarkerKind.GeyserCircle)) {
+                if(_heatWaves.Count == 0 || circle.Start > _heatWaves[^1] + ArenaEventData.HeatWaveLength + 5f) _heatWaves.Add(circle.Start);
+            }
+        }
+        foreach(var feather in _markers.Where(x => x.Kind == ReplayMarkerKind.Feather)) {
+            if(_winds.Count == 0 || feather.Start > _winds[^1] + 30f) _winds.Add(feather.Start);
+            FindCatch(feather);
+        }
+        _windIcon = _plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Status>().GetRowOrDefault(ArenaEventData.BlackfeatherBoost)?.Icon ?? 0;
+        _heatWaveIcon = _plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Status>().GetRowOrDefault(ArenaEventData.HeatWave)?.Icon ?? 0;
         _hasKits = replay.Pickups != null;
         _kitIcon = _plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>().GetRowOrDefault((uint)Types.Action.KeyAction.Elixir)?.Icon ?? 0;
         var pickups = (replay.Pickups ?? []).OrderBy(x => x.Time).ToList();
@@ -201,6 +216,25 @@ internal class CrystallineConflictReplayView {
                 _mapOffset = new(map.Value.OffsetX, map.Value.OffsetY);
             }
         }
+    }
+
+    /// <summary>
+    /// Who caught a feather: of those the launch gave the boost to, the one who was on it. Someone else
+    /// can stand just as close and miss out. Older recordings do not have where it was.
+    /// </summary>
+    private void FindCatch(ReplayMarker feather) {
+        if(feather.Path == null || feather.End - feather.Start > ArenaEventData.FeatherCaughtSeconds) return;
+        float launch = feather.Start + ArenaEventData.FeatherSeconds;
+        var position = MarkerPositionAt(feather, launch);
+        var players = _timeline.ArenaEvents?.Where(x => x.Kind == ArenaEventKind.Turbulence)
+            .FirstOrDefault(x => Math.Abs((x.Timestamp - _start).TotalSeconds - launch) < 5)?.Players ?? [];
+        float Far(Track track) {
+            int i = ReplayCodec.IndexAt(track.Samples, launch, x => x.Time);
+            if(i < 0 || track.Samples[i].Hp == 0) return float.MaxValue;
+            var (x, z, _) = ReplayRecorder.Interpolate(track.Samples, i, launch);
+            return Vector2.Distance(position, new(x, z));
+        }
+        if(_tracks.Where(x => players.Contains(x.Alias.FullName)).MinBy(Far) is { } nearest && Far(nearest) <= 5f) _catches[feather] = nearest;
     }
 
     private void AddPickup(Kit kit, ReplayPickup pickup) {
@@ -476,7 +510,7 @@ internal class CrystallineConflictReplayView {
         }
 
         DrawGauge(drawList, origin, size);
-        if(_showArena) DrawHeatWave(drawList, origin, size, hovered);
+        if(_showArena) DrawArenaTimer(drawList, origin, size, hovered);
         drawList.PopClipRect();
     }
 
@@ -526,10 +560,10 @@ internal class CrystallineConflictReplayView {
 
         //heat wave: a geyser in the middle of both sandpits. its healing circles are markers of their own
         foreach(float start in _heatWaves) {
-            if(_time < start || _time >= start + ReplayMarkerData.HeatWaveLength) continue;
-            foreach(var (x, z) in ReplayMarkerData.Sandpits) {
+            if(_time < start || _time >= start + ArenaEventData.HeatWaveLength) continue;
+            foreach(var (x, z) in ArenaEventData.Sandpits) {
                 var point = toScreen(new(x, z));
-                float r = MathF.Max(zoom * ReplayMarkerData.GeyserRadius, small);
+                float r = MathF.Max(zoom * ArenaEventData.GeyserRadius, small);
                 drawList.AddCircleFilled(point, r, 0x803C45E0, 32);
                 drawList.AddCircle(point, r, 0xFF3C45E0, 32, 1.5f);
                 if(canvasHovered && Vector2.Distance(mouse, point) <= r + 2f) {
@@ -549,11 +583,16 @@ internal class CrystallineConflictReplayView {
         }
 
         foreach(var marker in _markers) {
+            if(marker.Kind == ReplayMarkerKind.Flip && _time < marker.Start && _time >= marker.Start - ArenaEventData.TrickFloorPurpleSeconds) {
+                //about to flip
+                Vector2 middle = toScreen(new(marker.X, marker.Z)), corner = new(zoom * ArenaEventData.TrickFloorHalfSize);
+                drawList.AddRectFilled(middle - corner, middle + corner, 0xB0E030A0);
+            }
             if(_time < marker.Start) continue;
             if(marker.Kind == ReplayMarkerKind.Cast) {
                 //what it will hit, and a ring that fills until it lands
                 if(_time > marker.End) continue;
-                var (caster, name, radius) = ReplayMarkerData.Casts[marker.Id];
+                var (caster, name, radius) = ArenaEventData.Casts[marker.Id];
                 var at = toScreen(new(marker.X, marker.Z));
                 if(radius > 0) {
                     uint reach = caster == ReplayMarkerKind.Acutender ? 0x0050D050u : 0x003C45E0u;
@@ -565,16 +604,16 @@ internal class CrystallineConflictReplayView {
                 drawList.PathArcTo(at, big + 6f, -MathF.PI / 2f, -MathF.PI / 2f + MathF.Tau * done, 32);
                 drawList.PathStroke(0xFF3C45E0, ImDrawFlags.None, 3f);
                 //the antlion's two casts are in the same place: the second to land goes on the line below
-                float line = marker.Id == ReplayMarkerData.Devour ? ImGui.GetTextLineHeight() : 0;
+                float line = marker.Id == ArenaEventData.Devour ? ImGui.GetTextLineHeight() : 0;
                 Label(at + new Vector2(0, big + 16f + line), $"{name} {MathF.Max(0, marker.End - _time):0.0}s");
                 continue;
             }
             if(marker.Kind == ReplayMarkerKind.GeyserCircle) {
                 //fills from the middle, then flashes as it heals
-                float heal = marker.End + ReplayMarkerData.GeyserCircleDelay;
+                float heal = marker.End + ArenaEventData.GeyserCircleDelay;
                 if(_time > heal + 0.5f) continue;
                 var at = toScreen(new(marker.X, marker.Z));
-                float r = zoom * ReplayMarkerData.GeyserRadius;
+                float r = zoom * ArenaEventData.GeyserRadius;
                 float done = Math.Clamp((_time - marker.Start) / MathF.Max(0.01f, heal - marker.Start), 0, 1);
                 drawList.AddCircleFilled(at, r * done, done < 1f ? 0x60FFC040u : 0xC0FFE0A0u, 24);
                 drawList.AddCircle(at, r, 0xFFFFC040, 24, 1.5f);
@@ -583,22 +622,24 @@ internal class CrystallineConflictReplayView {
                 }
                 continue;
             }
+            //someone took it, and it only lingers
+            if(ArenaEventData.IsTaken(marker.Kind) && _time > marker.End - ArenaEventData.TakenSeconds) continue;
             if(_time > marker.End + 0.3f) continue;
             var point = toScreen(MarkerPosition(marker));
             switch(marker.Kind) {
                 case ReplayMarkerKind.Bomb:
-                    float fuse = marker.Start + ReplayMarkerData.BombFuseSeconds - _time;
-                    float impact = marker.Start + ReplayMarkerData.BombImpactSeconds - _time;
+                    float fuse = marker.Start + ArenaEventData.BombFuseSeconds - _time;
+                    float impact = marker.Start + ArenaEventData.BombImpactSeconds - _time;
                     //the circle is on the ground from the start: the bomb lands in it
                     if(impact > -0.4f) {
-                        drawList.AddCircleFilled(point, zoom * ReplayMarkerData.BombImpactRadius, impact > 0 ? 0x4030A0FFu : 0xA030A0FFu, 32);
-                        drawList.AddCircle(point, zoom * ReplayMarkerData.BombImpactRadius, 0xC030A0FF, 32, 1.5f);
+                        drawList.AddCircleFilled(point, zoom * ArenaEventData.BombImpactRadius, impact > 0 ? 0x4030A0FFu : 0xA030A0FFu, 32);
+                        drawList.AddCircle(point, zoom * ArenaEventData.BombImpactRadius, 0xC030A0FF, 32, 1.5f);
                     }
                     //then it explodes in a line east-west and a line north-south, right across the arena and through walls.
                     //shown faintly from the start, as where it will go, and stronger once the game shows it
                     if(fuse > -0.6f) {
-                        uint lineColor = fuse > ReplayMarkerData.BombTelegraphSeconds ? 0x2030A0FFu : fuse > 0 ? 0x5030A0FFu : 0xB030A0FFu;
-                        float half = zoom * ReplayMarkerData.BombLineHalfWidth, reach = zoom * 400f;
+                        uint lineColor = fuse > ArenaEventData.BombTelegraphSeconds ? 0x2030A0FFu : fuse > 0 ? 0x5030A0FFu : 0xB030A0FFu;
+                        float half = zoom * ArenaEventData.BombLineHalfWidth, reach = zoom * 400f;
                         drawList.AddRectFilled(point - new Vector2(reach, half), point + new Vector2(reach, half), lineColor);
                         drawList.AddRectFilled(point - new Vector2(half, reach), point + new Vector2(half, reach), lineColor);
                     }
@@ -608,16 +649,16 @@ internal class CrystallineConflictReplayView {
                     break;
                 case ReplayMarkerKind.TrickFloor: {
                     //a square mat. it flips 5s after someone steps on it
-                    Vector2 corner = new(zoom * ReplayMarkerData.TrickFloorHalfSize);
+                    Vector2 corner = new(zoom * ArenaEventData.TrickFloorHalfSize);
                     drawList.AddRect(point - corner, point + corner, 0x70C8E0E8, 0, ImDrawFlags.None, 1.5f);
                     if(canvasHovered && MathF.Abs(mouse.X - point.X) <= corner.X && MathF.Abs(mouse.Y - point.Y) <= corner.Y) {
-                        ImGui.SetTooltip("Trick floor: about 5s after someone steps on it, it flips. Anyone on it is thrown and takes 30,000. It shows red when it flips.");
+                        ImGui.SetTooltip("Trick floor: about 5s after someone steps on it, it flips. Anyone on it is thrown and takes 30,000. It is purple for the last 3s, and red when it flips.");
                     }
                     break;
                 }
                 case ReplayMarkerKind.Flip: {
                     //the mat flipping: red, fading out
-                    Vector2 corner = new(zoom * ReplayMarkerData.TrickFloorHalfSize);
+                    Vector2 corner = new(zoom * ArenaEventData.TrickFloorHalfSize);
                     float fade = Math.Clamp((marker.End - _time) / MathF.Max(0.01f, marker.End - marker.Start), 0, 1);
                     drawList.AddRectFilled(point - corner, point + corner, 0x002020E0u | ((uint)(40 + 180 * fade) << 24));
                     drawList.AddRect(point - corner, point + corner, 0xFFFFFFFF, 0, ImDrawFlags.None, 2f);
@@ -627,8 +668,17 @@ internal class CrystallineConflictReplayView {
                     Dot(point, small, 0xFF30A0FF, null, "Bomb core orb: Hardcore (+5% damage a stack, 30s) and limit gauge.");
                     break;
                 case ReplayMarkerKind.Feather:
-                    float launch = marker.Start + ReplayMarkerData.FeatherSeconds - _time;
-                    Dot(point, big, 0xFF303030, launch > 0 ? $"{MathF.Ceiling(launch):0}" : "F", "Black chocobo feather: stand on it at the launch for Blackfeather Boost and no fall damage.");
+                    float launch = marker.Start + ArenaEventData.FeatherSeconds - _time;
+                    if(launch > 0) {
+                        var (x0, z0, x1, z1) = ArenaEventData.FeatherLoops.MinBy(x => Vector2.Distance(new((x.X0 + x.X1) / 2f, (x.Z0 + x.Z1) / 2f), new(marker.X, marker.Z)));
+                        drawList.AddRect(toScreen(new(x0, z0)), toScreen(new(x1, z1)), 0x60FFFFFF, 0, ImDrawFlags.None, 1.5f);
+                    }
+                    //older recordings only have where it first was, so just its loop is shown
+                    if(marker.Path == null) break;
+                    if(launch <= 0 && _catches.TryGetValue(marker, out var caught)) {
+                        Label(point - new Vector2(0, big + 8f), caught.Alias.Name, ImGui.GetColorU32(caught.Friendly ? _plugin.Configuration.Colors.CCPlayerTeam : _plugin.Configuration.Colors.CCEnemyTeam));
+                    }
+                    Dot(point, big, 0xFF303030, launch > 0 ? $"{MathF.Ceiling(launch):0}" : "F", "Black chocobo feather: be on it at the launch for Blackfeather Boost and no fall damage.");
                     break;
                 case ReplayMarkerKind.Tornado:
                     Dot(point, big, 0xC0C0C0C0, null, "Turbulence: 15,000 a hit.");
@@ -780,23 +830,37 @@ internal class CrystallineConflictReplayView {
         Diamond(0.5f + Math.Clamp(crystal, -100f, 100f) / 200f, crystal >= 0 ? Blue : Red, true, 8f * scale);
     }
 
-    /// <summary>The Heat Wave status under the clock while one is going, with the seconds it has left, as the game shows a status.</summary>
-    private void DrawHeatWave(ImDrawListPtr drawList, Vector2 canvasOrigin, Vector2 canvasSize, bool canvasHovered) {
-        int current = _heatWaves.FindIndex(x => _time >= x && _time < x + ReplayMarkerData.HeatWaveLength);
-        if(current < 0 || _heatWaveIcon == 0) return;
+    /// <summary>Under the clock, as the game shows a status: a heat wave or a turbulence, with the seconds left.</summary>
+    private void DrawArenaTimer(ImDrawListPtr drawList, Vector2 canvasOrigin, Vector2 canvasSize, bool canvasHovered) {
+        uint icon;
+        string left, tip;
+        int heat = _heatWaves.FindIndex(x => _time >= x && _time < x + ArenaEventData.HeatWaveLength);
+        int wind = _winds.FindIndex(x => _time >= x && _time < x + ArenaEventData.FeatherSeconds + ArenaEventData.TornadoSeconds);
+        if(heat >= 0) {
+            icon = _heatWaveIcon;
+            left = $"{MathF.Ceiling(_heatWaves[heat] + ArenaEventData.HeatWaveLength - _time):0}s";
+            tip = "Heat Wave: everyone takes 5,000 every 3s.";
+        } else if(wind >= 0) {
+            icon = _windIcon;
+            float launch = _winds[wind] + ArenaEventData.FeatherSeconds - _time;
+            left = launch > 0 ? $"Launch {MathF.Ceiling(launch):0}s" : $"Tornadoes {MathF.Ceiling(launch + ArenaEventData.TornadoSeconds):0}s";
+            tip = launch > 0 ? "Turbulence: everyone is launched into the air. Be on a feather for Blackfeather Boost and no fall damage." : "Turbulence: the tornadoes hit for 15,000.";
+        } else {
+            return;
+        }
+        if(icon == 0) return;
         float scale = ImGuiHelpers.GlobalScale;
         Vector2 iconSize = new Vector2(27f, 36f) * scale;
         //below the clock and the crystal's track
         Vector2 min = new(canvasOrigin.X + (canvasSize.X - iconSize.X) / 2f, canvasOrigin.Y + 60f * scale);
-        drawList.AddImage(_plugin.WindowManager.GetTextureHandle(_heatWaveIcon), min, min + iconSize);
-        string left = $"{MathF.Ceiling(_heatWaves[current] + ReplayMarkerData.HeatWaveLength - _time):0}s";
+        drawList.AddImage(_plugin.WindowManager.GetTextureHandle(icon), min, min + iconSize);
         var textSize = ImGui.CalcTextSize(left);
         Vector2 position = min + new Vector2((iconSize.X - textSize.X) / 2f, iconSize.Y + 1f);
         drawList.AddText(position + new Vector2(1), 0xFF000000, left);
         drawList.AddText(position, 0xFFFFFFFF, left);
         var mouse = ImGui.GetIO().MousePos;
         if(canvasHovered && mouse.X >= min.X && mouse.X <= min.X + iconSize.X && mouse.Y >= min.Y && mouse.Y <= position.Y + textSize.Y) {
-            ImGui.SetTooltip("Heat Wave: everyone takes 5,000 every 3s.");
+            ImGui.SetTooltip(tip);
         }
     }
 
