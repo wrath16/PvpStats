@@ -37,6 +37,8 @@ public static class KeyActionData {
         29482, //Riddle of Earth
         29496, //Horrid Roar
         29512, //Huton
+        29514, //Doton
+        29508, //Meisui
         29533, //Hissatsu: Chiten
         29536, //Meikyo Shisui
         29552, //Arcane Crest
