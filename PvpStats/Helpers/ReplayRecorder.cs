@@ -1,5 +1,6 @@
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Plugin.Services;
+using PvpStats.Types.Action;
 using PvpStats.Types.Match.Timeline;
 using System;
 using System.Collections.Generic;
@@ -42,6 +43,8 @@ internal class ReplayRecorder {
     private readonly Dictionary<ulong, (ReplayMarker Marker, float Seen)> _live = [];
     //object id -> the cast being followed
     private readonly Dictionary<ulong, ReplayMarker> _casts = [];
+    //player alias -> their limit break's circle, and whether its status has been seen on them yet
+    private readonly Dictionary<string, (ReplayMarker Marker, bool Seen)> _circles = [];
     private readonly LimitGaugeTrack _limitGauge = new();
     private readonly LimitGaugeReader _limitGaugeReader = new();
     //seconds between kept positions of something that moves
@@ -155,6 +158,38 @@ internal class ReplayRecorder {
         }
     }
 
+    /// <summary>A limit break put a circle on the ground, or moved it. Kept once per use, however many packets it takes.</summary>
+    public void AddLimitCircle(string alias, uint actionId, float time, float x, float z) {
+        lock(_lock) {
+            ReplayMarker? Last(uint id) => _markers.FindLast(m => m.Kind == ReplayMarkerKind.LimitCircle && m.Player == alias && m.Id == id && time < m.Start + LimitCircleData.Seconds);
+            if(Last(actionId) != null) return;
+            float end = time + LimitCircleData.Seconds;
+            //the status stays through a move, so losing it right after one counts too
+            bool seen = false;
+            if(actionId == (uint)LimitBreak.Mesotes2 && Last((uint)LimitBreak.Mesotes) is { } moved) {
+                moved.End = Math.Min(moved.End, time);
+                end = moved.Start + LimitCircleData.Seconds;
+                seen = _circles.TryGetValue(alias, out var before) && before.Seen;
+            }
+            ReplayMarker marker = new() { Kind = ReplayMarkerKind.LimitCircle, Id = actionId, Start = time, End = end, X = x, Z = z, Player = alias };
+            _markers.Add(marker);
+            _circles[alias] = (marker, seen);
+        }
+    }
+
+    /// <summary>A circle goes early if its user loses the status for it, as in a knockout.</summary>
+    public void SeeStatuses(string alias, float time, IEnumerable<uint> statuses) {
+        lock(_lock) {
+            if(!_circles.TryGetValue(alias, out var circle)) return;
+            if(statuses.Contains(LimitCircleData.Circles[circle.Marker.Id].Status)) {
+                _circles[alias] = (circle.Marker, true);
+            } else if(circle.Seen) {
+                circle.Marker.End = Math.Min(circle.Marker.End, time);
+                _circles.Remove(alias);
+            }
+        }
+    }
+
     /// <summary>Forget whatever was not seen this sample: it has left the field, and its id may be used again.</summary>
     public void EndSample(float time) {
         lock(_lock) {
@@ -178,7 +213,7 @@ internal class ReplayRecorder {
             recording.LimitGauge = _limitGauge.Pack();
             recording.Pickups = [.. _pickups];
             recording.Markers = [.. _markers.Select(x => new ReplayMarker {
-                Kind = x.Kind, Id = x.Id, Start = x.Start, End = x.End, X = x.X, Z = x.Z, Path = x.Path == null ? null : [.. x.Path],
+                Kind = x.Kind, Id = x.Id, Start = x.Start, End = x.End, X = x.X, Z = x.Z, Path = x.Path == null ? null : [.. x.Path], Player = x.Player,
             })];
             return recording;
         }

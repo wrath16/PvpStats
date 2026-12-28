@@ -51,6 +51,8 @@ public enum ReplayMarkerKind {
     Flip = 13,
     //one of a heat wave's healing circles: on the ground from Start, heals at End
     GeyserCircle = 14,
+    //a limit break's circle on the ground, see LimitCircleData. Id is the action
+    LimitCircle = 15,
 }
 
 /// <summary>

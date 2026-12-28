@@ -435,6 +435,13 @@ internal class CrystallineConflictMatchManager : IDisposable {
                         {actorAlias, new(actor as IBattleChara) }
                     }
                 };
+                //the first packet is only the animation: the circle is there from the second, about 1s later for the sage and 2s for the pictomancer
+                if(!isPet && effectHeader->AnimationVariation != 0 && LimitCircleData.Circles.ContainsKey(actionId) && _replayRecorder is { } recorder && !(_currentMatch?.IsCompleted ?? true)) {
+                    //the pictomancer's has a position too: they can have moved on since they used it
+                    var position = targetPos != null ? *targetPos : actor.Position;
+                    recorder.AddLimitCircle(actorAlias, actionId, (float)(now - recorder.Start).TotalSeconds, position.X, position.Z);
+                    Plugin.Log2.Debug($"limit break circle: {spell.Name} {actionId} at {position} caster: {actor.Position} variation: {effectHeader->AnimationVariation}");
+                }
             }
 
             TargetedActionAnalytics targetedActionAnalytics = new() {
@@ -1110,6 +1117,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 players[alias] = pc;
                 if(pc.EntityId == _plugin.ObjectTable.LocalPlayer?.EntityId) localAlias = alias;
                 recorder.AddPlayer(alias, pc.MaxHp, new(time, pc.Position.X, pc.Position.Z, pc.Rotation, pc.CurrentHp, pc.CurrentMp, pc.ShieldPercentage));
+                recorder.SeeStatuses(alias, time, pc.StatusList.Select(x => x.StatusId));
             } else if(obj is IBattleNpc npc && npc.NameId == TacticalCrystalNameId) {
                 recorder.AddCrystal(new(time, npc.Position.X, npc.Position.Z));
             } else if(obj is IBattleNpc arenaNpc && ArenaEventData.MarkerNpcs.TryGetValue(arenaNpc.NameId, out var npcKind)) {

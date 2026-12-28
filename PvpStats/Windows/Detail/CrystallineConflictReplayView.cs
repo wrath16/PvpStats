@@ -358,7 +358,7 @@ internal class CrystallineConflictReplayView {
         ImGui.SameLine();
         if(_markers.Count > 0 || _heatWaves.Count > 0) {
             ImGui.Checkbox("Events", ref _showArena);
-            ImGuiHelper.WrappedTooltip("The arena's events: bombs and the orbs they leave, feathers, tornadoes and green orbs, the clockwork yojimbo and onmyoji and Kageyama's gold, geysers and sandpit creatures. A number is the seconds until it goes off.");
+            ImGuiHelper.WrappedTooltip("The arena's events: bombs and the orbs they leave, feathers, tornadoes and green orbs, the clockwork yojimbo and onmyoji and Kageyama's gold, geysers and sandpit creatures, and the circles of Mesotes and Advent of Chocobastion. A number is the seconds until it goes off.");
             ImGui.SameLine();
         }
         if(_hasKits) {
@@ -602,6 +602,20 @@ internal class CrystallineConflictReplayView {
             if(canvasHovered && Vector2.Distance(mouse, point) <= r + 2f) ImGui.SetTooltip(tip);
         }
 
+        //limit break circles, under everything else
+        foreach(var marker in _markers) {
+            if(marker.Kind != ReplayMarkerKind.LimitCircle || _time < marker.Start || _time >= marker.End) continue;
+            if(!LimitCircleData.Circles.TryGetValue(marker.Id, out var circle)) continue;
+            bool friendly = marker.Player != null && (_tracks.FirstOrDefault(x => x.Alias.Equals(marker.Player))?.Friendly ?? false);
+            uint team = ImGui.GetColorU32(friendly ? _plugin.Configuration.Colors.CCPlayerTeam : _plugin.Configuration.Colors.CCEnemyTeam) & 0x00FFFFFF;
+            var point = toScreen(new(marker.X, marker.Z));
+            float r = zoom * circle.Radius;
+            drawList.AddCircleFilled(point, r, team | 0x48000000, 64);
+            drawList.AddCircle(point, r, team | 0xFF000000, 64, 2.5f);
+            Label(point - new Vector2(0, r + 9f * scale), $"{circle.Name} {MathF.Ceiling(marker.End - _time):0}s");
+            if(canvasHovered && Vector2.Distance(mouse, point) <= r) ImGui.SetTooltip(circle.Tip);
+        }
+
         //heat wave: a geyser in the middle of both sandpits. its healing circles are markers of their own
         foreach(float start in _heatWaves) {
             if(_time < start || _time >= start + ArenaEventData.HeatWaveLength) continue;
@@ -632,7 +646,7 @@ internal class CrystallineConflictReplayView {
                 Vector2 middle = toScreen(new(marker.X, marker.Z)), corner = new(zoom * ArenaEventData.TrickFloorHalfSize);
                 drawList.AddRectFilled(middle - corner, middle + corner, 0xB0E030A0);
             }
-            if(_time < marker.Start) continue;
+            if(_time < marker.Start || marker.Kind == ReplayMarkerKind.LimitCircle) continue;
             if(marker.Kind == ReplayMarkerKind.Cast) {
                 //what it will hit, and a ring that fills until it lands
                 if(_time > marker.End) continue;

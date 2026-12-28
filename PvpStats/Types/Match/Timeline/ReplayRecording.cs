@@ -30,7 +30,7 @@ public class ReplayRecording {
 /// <summary>Something an arena event put on the map: a bomb, an orb, a tornado, a creature, or one of them casting.</summary>
 public class ReplayMarker {
     public Helpers.ReplayMarkerKind Kind { get; set; }
-    /// <summary>The action, for a cast.</summary>
+    /// <summary>The action, for a cast or a limit break's circle.</summary>
     public uint Id { get; set; }
     /// <summary>Seconds since <see cref="ReplayRecording.Start"/> it was first and last seen. For a cast, when it starts and lands.</summary>
     public float Start { get; set; }
@@ -40,6 +40,8 @@ public class ReplayMarker {
     public float Z { get; set; }
     /// <summary>For things that move: time, X, Z, repeated.</summary>
     public List<float>? Path { get; set; }
+    /// <summary>For a limit break's circle: the alias of who used it.</summary>
+    public string? Player { get; set; }
 }
 
 /// <summary>A medicine kit picked up off the ground.</summary>
