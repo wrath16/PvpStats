@@ -31,6 +31,8 @@ internal class CrystallineConflictReplayView {
         public List<ReplayCodec.PlayerSample> Samples = [];
         //empty when it was not recorded
         public List<LimitGaugeTrack.Sample> LimitGauge = [];
+        //while shrunk by the onmyoji's gaze
+        public List<(float From, float To)> Minis = [];
     }
 
     //only for an arena MedicineKitData has no spots for: pickups closer together than this are the same kit
@@ -63,6 +65,7 @@ internal class CrystallineConflictReplayView {
     private readonly uint _kitIcon;
     private readonly uint _heatWaveIcon;
     private readonly uint _windIcon;
+    private readonly uint _miniIcon;
     private readonly CrystallineConflictTeamName _leftTeam;
     private readonly CrystallineConflictTeamName _rightTeam;
     private readonly float _matchStart;
@@ -163,6 +166,15 @@ internal class CrystallineConflictReplayView {
         }
         foreach(var arenaEvent in timeline.ArenaEvents ?? []) {
             if(arenaEvent.Kind == ArenaEventKind.HeatWave) _heatWaves.Add((float)(arenaEvent.Timestamp - replay.Start).TotalSeconds);
+            if(arenaEvent.Kind == ArenaEventKind.Onmyojutsu) {
+                float from = (float)(arenaEvent.Timestamp - replay.Start).TotalSeconds;
+                foreach(var track in _tracks.Where(x => arenaEvent.Players.Contains(x.Alias.FullName))) {
+                    //a knockout ends it
+                    int knockout = track.Samples.FindIndex(x => x.Time > from && x.Hp == 0);
+                    float to = from + ArenaEventData.MiniSeconds;
+                    track.Minis.Add((from, knockout < 0 ? to : Math.Min(to, track.Samples[knockout].Time)));
+                }
+            }
         }
         if(_heatWaves.Count == 0) {
             //the first healing circles come as it begins
@@ -175,6 +187,7 @@ internal class CrystallineConflictReplayView {
             FindCatch(feather);
         }
         _windIcon = _plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Status>().GetRowOrDefault(ArenaEventData.BlackfeatherBoost)?.Icon ?? 0;
+        _miniIcon = _plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Status>().GetRowOrDefault(ArenaEventData.Mini)?.Icon ?? 0;
         _heatWaveIcon = _plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Status>().GetRowOrDefault(ArenaEventData.HeatWave)?.Icon ?? 0;
         _hasKits = replay.Pickups != null;
         _kitIcon = _plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>().GetRowOrDefault((uint)Types.Action.KeyAction.Elixir)?.Icon ?? 0;
@@ -516,6 +529,11 @@ internal class CrystallineConflictReplayView {
                     drawList.AddRectFilled(barMin, barMin + new Vector2(width * Math.Clamp(sample.Shield / 100f, 0, 1), 2f), 0xFF7FE9FF);
                 }
                 drawList.AddRectFilled(barMin + new Vector2(0, 5f), barMin + new Vector2(width * Math.Clamp(sample.Mp / 10000f, 0, 1), 7f), 0xFFC5D322);
+                if(_showArena && _miniIcon != 0 && track.Minis.Any(x => _time >= x.From && _time < x.To)) {
+                    Vector2 iconSize = new Vector2(18f, 24f) * ImGuiHelpers.GlobalScale;
+                    Vector2 iconMin = new(point.X - iconSize.X / 2f, barMin.Y - 3f - iconSize.Y);
+                    drawList.AddImage(_plugin.WindowManager.GetTextureHandle(_miniIcon), iconMin, iconMin + iconSize);
+                }
             } else if(dead && LimitGaugeOf(track) is { } kept) {
                 //a knockout does not take the limit gauge away, so it stays where it was
                 float width = radius * 2.6f;
@@ -716,7 +734,7 @@ internal class CrystallineConflictReplayView {
                     if(Vector2.Distance(MarkerPosition(marker), new(marker.X, marker.Z)) < 3f) break;
                     var (text, tip) = marker.Kind switch {
                         ReplayMarkerKind.Yojimbo => ("Yo", "Clockwork yojimbo: Tsujigiri, about 100,000."),
-                        _ => ("On", "Clockwork onmyoji: its gaze shrinks you for 15s."),
+                        _ => ("On", "Clockwork onmyoji: its gaze shrinks you for 15s. You are slower, deal about 90% less damage and take about 90% more."),
                     };
                     Dot(point, big, 0xFF804080, text, tip);
                     break;

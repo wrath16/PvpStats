@@ -168,6 +168,8 @@ public static class ArenaEventData {
     //statuses
     public const uint Hardcore = 2994;
     public const uint Mini = 3518;
+    /// <summary>Mini lasts this long, or until a knockout. Purify does not remove it.</summary>
+    public const float MiniSeconds = 15f;
     public const uint HeatWave = 3754;
     public const uint BlackfeatherBoost = 2995;
 
