@@ -321,6 +321,11 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 if(Match.MatchStartTime != null && keyAction.Timestamp < Match.MatchStartTime) continue;
                 var action = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>(ClientLanguage.English).GetRowOrDefault(keyAction.ActionId);
                 if(action == null) continue;
+                //older matches saved the enemies it hit
+                if(keyAction.ActionId == KeyActionData.FanDance) {
+                    var team = Match.Players.FirstOrDefault(x => x.Alias.Equals((PlayerAlias)keyAction.Actor))?.Team;
+                    keyAction.Targets.RemoveAll(x => Match.Players.FirstOrDefault(y => y.Alias.Equals((PlayerAlias)x))?.Team != team);
+                }
                 _actionNames.TryAdd(action.Value.RowId, action.Value.Name.ToString());
                 _actionIcons.TryAdd(action.Value.RowId, action.Value.Icon);
                 if(keyAction.StatusId != 0 && !_statusNames.ContainsKey(keyAction.StatusId)) {

@@ -53,6 +53,10 @@ public static class KeyActionData {
         39212, //Tempera Grassa
     ];
 
+    //hits enemies, but its damage reduction goes to the dancer and their Dance Partner
+    public const uint FanDance = 29428;
+    public const uint FanDanceStatus = 2052;
+
     public static readonly HashSet<uint> GuardActions = [
         29054, //Guard
         29735, //Guard

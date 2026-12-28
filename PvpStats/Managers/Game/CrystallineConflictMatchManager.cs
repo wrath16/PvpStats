@@ -674,6 +674,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
             }
 
             if(actorAlias != null && !isPet && !CombatHelper.IsLimitBreak(actionId)) {
+                if(actionId == KeyActionData.FanDance) {
+                    keyTargets = OthersWithStatus(KeyActionData.FanDanceStatus, casterEntityId);
+                }
                 AddKeyAction(now, actionId, actorAlias, keyTargets, keyStatus, keyDisplaced, keyVulnerability);
             }
 
@@ -1424,6 +1427,18 @@ internal class CrystallineConflictMatchManager : IDisposable {
             if(status.StatusId == statusId) return true;
         }
         return false;
+    }
+
+    //the other players carrying a status this player gave them
+    private List<string> OthersWithStatus(uint statusId, uint sourceEntityId) {
+        List<string> players = [];
+        foreach(var (entityId, alias) in _playerAliases) {
+            if(entityId != sourceEntityId && _plugin.ObjectTable.SearchByEntityId(entityId) is IBattleChara chara
+                && chara.StatusList.Any(x => x.StatusId == statusId && x.SourceId == sourceEntityId)) {
+                players.Add(alias);
+            }
+        }
+        return players;
     }
 
     //what a heal landing now could restore; the game has not applied it to the character yet
