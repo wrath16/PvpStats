@@ -436,7 +436,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
                     }
                 };
                 //the first packet is only the animation: the circle is there from the second, about 1s later for the sage and 2s for the pictomancer
-                if(!isPet && effectHeader->AnimationVariation != 0 && LimitCircleData.Circles.ContainsKey(actionId) && _replayRecorder is { } recorder && !(_currentMatch?.IsCompleted ?? true)) {
+                //moving Mesotes just as it runs out does nothing: its status is already gone by then
+                bool tooLate = actionId == (uint)LimitBreak.Mesotes2 && !((IPlayerCharacter)actor).StatusList.Any(x => x.StatusId == LimitCircleData.Circles[actionId].Status);
+                if(!isPet && !tooLate && effectHeader->AnimationVariation != 0 && LimitCircleData.Circles.ContainsKey(actionId) && _replayRecorder is { } recorder && !(_currentMatch?.IsCompleted ?? true)) {
                     //the pictomancer's has a position too: they can have moved on since they used it
                     var position = targetPos != null ? *targetPos : actor.Position;
                     recorder.AddLimitCircle(actorAlias, actionId, (float)(now - recorder.Start).TotalSeconds, position.X, position.Z);

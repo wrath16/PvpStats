@@ -164,16 +164,14 @@ internal class ReplayRecorder {
             ReplayMarker? Last(uint id) => _markers.FindLast(m => m.Kind == ReplayMarkerKind.LimitCircle && m.Player == alias && m.Id == id && time < m.Start + LimitCircleData.Seconds);
             if(Last(actionId) != null) return;
             float end = time + LimitCircleData.Seconds;
-            //the status stays through a move, so losing it right after one counts too
-            bool seen = false;
             if(actionId == (uint)LimitBreak.Mesotes2 && Last((uint)LimitBreak.Mesotes) is { } moved) {
                 moved.End = Math.Min(moved.End, time);
                 end = moved.Start + LimitCircleData.Seconds;
-                seen = _circles.TryGetValue(alias, out var before) && before.Seen;
             }
             ReplayMarker marker = new() { Kind = ReplayMarkerKind.LimitCircle, Id = actionId, Start = time, End = end, X = x, Z = z, Player = alias };
             _markers.Add(marker);
-            _circles[alias] = (marker, seen);
+            //only moved while the status is up, so losing it right after counts too
+            _circles[alias] = (marker, actionId == (uint)LimitBreak.Mesotes2);
         }
     }
 
