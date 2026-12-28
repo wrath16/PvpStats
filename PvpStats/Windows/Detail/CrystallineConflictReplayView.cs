@@ -363,7 +363,7 @@ internal class CrystallineConflictReplayView {
         ImGui.SameLine();
         if(_markers.Count > 0 || _heatWaves.Count > 0) {
             ImGui.Checkbox("Events", ref _showArena);
-            ImGuiHelper.WrappedTooltip("The arena's events: bombs and the orbs they leave, feathers, tornadoes and green orbs, the clockwork yojimbo and onmyoji and Kageyama's gold, geysers and sandpit creatures, and the circles of Mesotes, Advent of Chocobastion and Seraph. A number is the seconds until it goes off.");
+            ImGuiHelper.WrappedTooltip("The arena's events: bombs and the orbs they leave, feathers, tornadoes and green orbs, the clockwork yojimbo and onmyoji and Kageyama's gold, geysers and sandpit creatures, and the circles of Mesotes, Advent of Chocobastion, Seraph and Bishop Autoturret. A number is the seconds until it goes off.");
             ImGui.SameLine();
         }
         if(_hasKits) {
@@ -614,7 +614,7 @@ internal class CrystallineConflictReplayView {
             if(canvasHovered && Vector2.Distance(mouse, point) <= r + 2f) ImGui.SetTooltip(tip);
         }
 
-        //limit break and Seraph circles, under everything else. bigger ones first, so the smaller are on top
+        //limit break, Seraph and turret circles, under everything else. bigger ones first, so the smaller are on top
         foreach(var marker in _circles) {
             if(_time < marker.Start || _time >= marker.End) continue;
             var circle = LimitCircleData.Circles[marker.Id];

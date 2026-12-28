@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace PvpStats.Helpers;
 
 /// <summary>
-/// The limit breaks that leave a circle on the ground, and the scholar's Seraph. Radius and length are the game's own
+/// The limit breaks that leave a circle on the ground, the scholar's Seraph and the machinist's turret. Radius and length are the game's own
 /// for each action. Status is what its user has for as long as the circle is there.
 /// </summary>
 public static class LimitCircleData {
@@ -14,7 +14,8 @@ public static class LimitCircleData {
     /// </param>
     public readonly record struct Circle(string Name, float Radius, float Seconds, uint Status, string Tip);
 
-    private const uint SummonSeraph = 29237;
+    public const uint SummonSeraph = 29237;
+    public const uint BishopAutoturret = 29412;
 
     private static readonly Circle Mesotes = new("Mesotes", 5f, 15.1f, 3118, "Mesotes: the sage's party takes no damage inside, except from enemies with Lype. Enemies inside get Lype, damage over time. The sage can move it once.");
 
@@ -23,5 +24,6 @@ public static class LimitCircleData {
         { (uint)LimitBreak.Mesotes2, Mesotes },
         { (uint)LimitBreak.AdventOfChocobastion, new("Chocobastion", 8f, 15.1f, 4116, "Chocobastion: the pictomancer's party takes 25% less damage and gets 25% more from healing inside.") },
         { SummonSeraph, new("Seraph", 15f, 18.9f, 3095, "Seraph: the scholar's party gets 10% more from healing actions inside. Seraph also casts Seraphic Veil on party members within 30 yalms.") },
+        { BishopAutoturret, new("Bishop", 5f, 9.45f, 3155, "Bishop Autoturret: about every 2 seconds it hits enemies inside and gives the machinist's party members inside a barrier.") },
     };
 }

@@ -439,7 +439,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 //moving Mesotes just as it runs out does nothing: its status is already gone by then
                 bool tooLate = actionId == (uint)LimitBreak.Mesotes2 && !((IPlayerCharacter)actor).StatusList.Any(x => x.StatusId == LimitCircleData.Circles[actionId].Status);
                 if(!isPet && !tooLate && effectHeader->AnimationVariation != 0 && LimitCircleData.Circles.ContainsKey(actionId) && _replayRecorder is { } recorder && !(_currentMatch?.IsCompleted ?? true)) {
-                    //the pictomancer's and Seraph have a position too: they can have moved on since they used it
+                    //the pictomancer's, Seraph and the turret have a position too: they can have moved on since they used it
                     var position = targetPos != null ? *targetPos : actor.Position;
                     recorder.AddLimitCircle(actorAlias, actionId, (float)(now - recorder.Start).TotalSeconds, position.X, position.Z);
                     Plugin.Log2.Debug($"ground circle: {spell.Name} {actionId} at {position} caster: {actor.Position} variation: {effectHeader->AnimationVariation}");

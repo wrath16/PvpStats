@@ -161,7 +161,7 @@ internal class ReplayRecorder {
         }
     }
 
-    /// <summary>A limit break or Seraph put a circle on the ground, or moved it. Kept once per use, however many packets it takes.</summary>
+    /// <summary>A limit break, Seraph or turret put a circle on the ground, or moved it. Kept once per use, however many packets it takes.</summary>
     public void AddLimitCircle(string alias, uint actionId, float time, float x, float z) {
         lock(_lock) {
             float seconds = LimitCircleData.Circles[actionId].Seconds;
@@ -174,8 +174,8 @@ internal class ReplayRecorder {
             }
             ReplayMarker marker = new() { Kind = ReplayMarkerKind.LimitCircle, Id = actionId, Start = time, End = end, X = x, Z = z, Player = alias };
             _markers.Add(marker);
-            //only moved while the status is up, so losing it right after counts too
-            _circles[alias] = (marker, actionId == (uint)LimitBreak.Mesotes2);
+            //these have the status before the circle is there, so losing it right after counts too
+            _circles[alias] = (marker, actionId is (uint)LimitBreak.Mesotes2 or LimitCircleData.SummonSeraph or LimitCircleData.BishopAutoturret);
         }
     }
 
