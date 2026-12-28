@@ -4,23 +4,24 @@ using System.Collections.Generic;
 namespace PvpStats.Helpers;
 
 /// <summary>
-/// The limit breaks that leave a circle on the ground. Radius and length are the game's own
+/// The limit breaks that leave a circle on the ground, and the scholar's Seraph. Radius and length are the game's own
 /// for each action. Status is what its user has for as long as the circle is there.
 /// </summary>
 public static class LimitCircleData {
-    public readonly record struct Circle(string Name, float Radius, uint Status, string Tip);
-
-    /// <summary>
-    /// Both last at most this long from when they take effect, read from combat logs of December 2026.
+    /// <param name="Seconds">
+    /// The most it lasts from when it takes effect, read from combat logs of December 2026.
     /// Moving Mesotes does not start it over.
-    /// </summary>
-    public const float Seconds = 15.1f;
+    /// </param>
+    public readonly record struct Circle(string Name, float Radius, float Seconds, uint Status, string Tip);
 
-    private static readonly Circle Mesotes = new("Mesotes", 5f, 3118, "Mesotes: the sage's party takes no damage inside, except from enemies with Lype. Enemies inside get Lype, damage over time. The sage can move it once.");
+    private const uint SummonSeraph = 29237;
+
+    private static readonly Circle Mesotes = new("Mesotes", 5f, 15.1f, 3118, "Mesotes: the sage's party takes no damage inside, except from enemies with Lype. Enemies inside get Lype, damage over time. The sage can move it once.");
 
     public static readonly Dictionary<uint, Circle> Circles = new() {
         { (uint)LimitBreak.Mesotes, Mesotes },
         { (uint)LimitBreak.Mesotes2, Mesotes },
-        { (uint)LimitBreak.AdventOfChocobastion, new("Chocobastion", 8f, 4116, "Chocobastion: the pictomancer's party takes 25% less damage and gets 25% more from healing inside.") },
+        { (uint)LimitBreak.AdventOfChocobastion, new("Chocobastion", 8f, 15.1f, 4116, "Chocobastion: the pictomancer's party takes 25% less damage and gets 25% more from healing inside.") },
+        { SummonSeraph, new("Seraph", 15f, 18.9f, 3095, "Seraph: the scholar's party gets 10% more from healing actions inside. Seraph also casts Seraphic Veil on party members within 30 yalms.") },
     };
 }

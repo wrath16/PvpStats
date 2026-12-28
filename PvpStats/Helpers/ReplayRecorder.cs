@@ -43,7 +43,7 @@ internal class ReplayRecorder {
     private readonly Dictionary<ulong, (ReplayMarker Marker, float Seen)> _live = [];
     //object id -> the cast being followed
     private readonly Dictionary<ulong, ReplayMarker> _casts = [];
-    //player alias -> their limit break's circle, and whether its status has been seen on them yet
+    //player alias -> their circle on the ground, and whether its status has been seen on them yet
     private readonly Dictionary<string, (ReplayMarker Marker, bool Seen)> _circles = [];
     private readonly LimitGaugeTrack _limitGauge = new();
     private readonly LimitGaugeReader _limitGaugeReader = new();
@@ -158,15 +158,16 @@ internal class ReplayRecorder {
         }
     }
 
-    /// <summary>A limit break put a circle on the ground, or moved it. Kept once per use, however many packets it takes.</summary>
+    /// <summary>A limit break or Seraph put a circle on the ground, or moved it. Kept once per use, however many packets it takes.</summary>
     public void AddLimitCircle(string alias, uint actionId, float time, float x, float z) {
         lock(_lock) {
-            ReplayMarker? Last(uint id) => _markers.FindLast(m => m.Kind == ReplayMarkerKind.LimitCircle && m.Player == alias && m.Id == id && time < m.Start + LimitCircleData.Seconds);
+            float seconds = LimitCircleData.Circles[actionId].Seconds;
+            ReplayMarker? Last(uint id) => _markers.FindLast(m => m.Kind == ReplayMarkerKind.LimitCircle && m.Player == alias && m.Id == id && time < m.Start + seconds);
             if(Last(actionId) != null) return;
-            float end = time + LimitCircleData.Seconds;
+            float end = time + seconds;
             if(actionId == (uint)LimitBreak.Mesotes2 && Last((uint)LimitBreak.Mesotes) is { } moved) {
                 moved.End = Math.Min(moved.End, time);
-                end = moved.Start + LimitCircleData.Seconds;
+                end = moved.Start + seconds;
             }
             ReplayMarker marker = new() { Kind = ReplayMarkerKind.LimitCircle, Id = actionId, Start = time, End = end, X = x, Z = z, Player = alias };
             _markers.Add(marker);

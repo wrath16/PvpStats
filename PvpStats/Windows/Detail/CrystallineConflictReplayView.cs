@@ -52,6 +52,7 @@ internal class CrystallineConflictReplayView {
     private readonly List<(float Time, string Text, bool Friendly)> _knockouts = [];
     private readonly List<Kit> _kits = [];
     private readonly List<ReplayMarker> _markers = [];
+    private readonly List<ReplayMarker> _circles = [];
     //when each heat wave begins, from the timeline's arena events
     private readonly List<float> _heatWaves = [];
     //when each set of feathers appears: the launch comes after, then the tornadoes
@@ -164,6 +165,7 @@ internal class CrystallineConflictReplayView {
             }
             _markers.Add(marker);
         }
+        _circles.AddRange(_markers.Where(x => x.Kind == ReplayMarkerKind.LimitCircle && LimitCircleData.Circles.ContainsKey(x.Id)).OrderByDescending(x => LimitCircleData.Circles[x.Id].Radius));
         foreach(var arenaEvent in timeline.ArenaEvents ?? []) {
             if(arenaEvent.Kind == ArenaEventKind.HeatWave) _heatWaves.Add((float)(arenaEvent.Timestamp - replay.Start).TotalSeconds);
             if(arenaEvent.Kind == ArenaEventKind.Onmyojutsu) {
@@ -358,7 +360,7 @@ internal class CrystallineConflictReplayView {
         ImGui.SameLine();
         if(_markers.Count > 0 || _heatWaves.Count > 0) {
             ImGui.Checkbox("Events", ref _showArena);
-            ImGuiHelper.WrappedTooltip("The arena's events: bombs and the orbs they leave, feathers, tornadoes and green orbs, the clockwork yojimbo and onmyoji and Kageyama's gold, geysers and sandpit creatures, and the circles of Mesotes and Advent of Chocobastion. A number is the seconds until it goes off.");
+            ImGuiHelper.WrappedTooltip("The arena's events: bombs and the orbs they leave, feathers, tornadoes and green orbs, the clockwork yojimbo and onmyoji and Kageyama's gold, geysers and sandpit creatures, and the circles of Mesotes, Advent of Chocobastion and Seraph. A number is the seconds until it goes off.");
             ImGui.SameLine();
         }
         if(_hasKits) {
@@ -602,10 +604,10 @@ internal class CrystallineConflictReplayView {
             if(canvasHovered && Vector2.Distance(mouse, point) <= r + 2f) ImGui.SetTooltip(tip);
         }
 
-        //limit break circles, under everything else
-        foreach(var marker in _markers) {
-            if(marker.Kind != ReplayMarkerKind.LimitCircle || _time < marker.Start || _time >= marker.End) continue;
-            if(!LimitCircleData.Circles.TryGetValue(marker.Id, out var circle)) continue;
+        //limit break and Seraph circles, under everything else. bigger ones first, so the smaller are on top
+        foreach(var marker in _circles) {
+            if(_time < marker.Start || _time >= marker.End) continue;
+            var circle = LimitCircleData.Circles[marker.Id];
             bool friendly = marker.Player != null && (_tracks.FirstOrDefault(x => x.Alias.Equals(marker.Player))?.Friendly ?? false);
             uint team = ImGui.GetColorU32(friendly ? _plugin.Configuration.Colors.CCPlayerTeam : _plugin.Configuration.Colors.CCEnemyTeam) & 0x00FFFFFF;
             var point = toScreen(new(marker.X, marker.Z));
