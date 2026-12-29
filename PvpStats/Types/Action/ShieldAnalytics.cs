@@ -16,6 +16,8 @@ public class ShieldAnalytics {
     public double Effective { get; set; }
     /// <summary>Damage barriers absorbed for this player, whoever cast them.</summary>
     public double Absorbed { get; set; }
+    /// <summary>Damage this player dealt that other players' barriers absorbed. Null for matches recorded before this was kept.</summary>
+    public double? Blocked { get; set; }
     /// <summary>Per barrier status id.</summary>
     public Dictionary<uint, ShieldStatusAnalytics> Statuses { get; set; } = [];
 }
