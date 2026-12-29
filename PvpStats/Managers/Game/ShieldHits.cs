@@ -3,22 +3,18 @@ using System.Collections.Generic;
 
 namespace PvpStats.Managers.Game;
 
-/// <summary>
-/// Works out whose hit a shield absorbed. The game gives a hit only the damage that got through, and the
-/// shield goes down a moment later, so the hit is picked from the latest ones: it did as much damage as
-/// the HP that was lost with the shield, or none if no HP was. In combat logs, which do say which hit it was, this is
-/// right 99.7% of the time. No game dependencies.
-/// </summary>
+//finds whose hit a shield absorbed. the game only reports the damage that got through, and the shield drops slightly later
+//matches the shield drop to a recent hit by HP lost. 99.7% correct compared to combat logs
 internal class ShieldHits {
-    //how long a hit can take to reach the shield
+    //max delay between a hit and the shield dropping
     private const double WindowSeconds = 1.2;
-    //how long it usually takes
+    //typical delay
     private const double UsualSeconds = 0.1;
 
-    //target -> hits on them: when, by whom (0 when it was not a player) and the damage that got through
+    //target -> recent hits. attacker is 0 if it wasn't a player
     private readonly Dictionary<uint, List<(DateTime Time, uint Attacker, uint Damage)>> _hits = [];
     private readonly Dictionary<uint, (uint Hp, uint Lost)> _health = [];
-    //target -> who was last credited, for taking it back
+    //target -> last attacker credited
     private readonly Dictionary<uint, uint> _last = [];
 
     public void Reset() {
@@ -35,14 +31,14 @@ internal class ShieldHits {
         hits.Add((now, attacker, damage));
     }
 
-    /// <summary>To be called every frame, before asking about that frame.</summary>
+    //call every frame, before Attacker()
     public void Update(uint target, uint hp, DateTime now) {
         uint before = _health.TryGetValue(target, out var health) ? health.Hp : hp;
         _health[target] = (hp, before > hp ? before - hp : 0);
         if(_hits.TryGetValue(target, out var hits)) hits.RemoveAll(x => (now - x.Time).TotalSeconds > WindowSeconds);
     }
 
-    /// <summary>Who hit the shield that went down this frame, or 0 if unknown.</summary>
+    //0 if unknown
     public uint Attacker(uint target, DateTime now) {
         uint attacker = 0;
         if(_hits.TryGetValue(target, out var hits)) {
@@ -60,6 +56,5 @@ internal class ShieldHits {
         return attacker;
     }
 
-    /// <summary>Who was last credited for this player's shield.</summary>
     public uint LastAttacker(uint target) => _last.GetValueOrDefault(target);
 }

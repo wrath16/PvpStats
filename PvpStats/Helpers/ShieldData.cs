@@ -4,33 +4,20 @@ using System.Linq;
 
 namespace PvpStats.Helpers;
 
-/// <summary>What the shield tracker needs to know about barrier statuses.</summary>
 internal static class ShieldData {
-    /// <summary>
-    /// Companion status -> the barrier it puts back up each time one of its
-    /// stacks is spent. Sage's Haima (PvP) is the only one in PvP.
-    /// </summary>
+    //status -> shield it restores when a stack is used. only Haima in PvP
     public static readonly IReadOnlyDictionary<uint, uint> RestoredBy = new Dictionary<uint, uint> {
         { 3111, 3110 }, //Haimatinon -> Haima
     };
 
-    /// <summary>
-    /// Action -> the barrier its user gives up by using it. Tempera Grassa
-    /// takes Tempera Coat off the Pictomancer and shares a smaller barrier
-    /// with the party instead; the rest of the Coat is not absorbed damage.
-    /// </summary>
+    //action -> shield it removes. Tempera Grassa swaps out Tempera Coat, which shouldn't count as absorbed
     public static readonly IReadOnlyDictionary<uint, uint> ReplacedByAction = new Dictionary<uint, uint> {
         { 39212, 4114 }, //Tempera Grassa -> Tempera Coat
     };
 
-    //Which barrier a hit eats first when a player has several, highest priority
-    //first. They are not used in the order they were applied: like PvE, each
-    //has a fixed place in the queue. This order was measured from combat logs,
-    //not read from game data: in about 4,100 cases where one barrier broke
-    //while another was still up, the one that broke was the older of the two
-    //only 53% of the time, while this single order explains 94% of them.
-    //Barriers seen only a handful of times are placed roughly.
-    //This is also the list of barrier statuses: one that is not here is not tracked.
+    //order shields are consumed in, highest priority first. not the order they were applied in
+    //worked out from ~4,100 logged cases of one shield breaking while another was up (94% match)
+    //rarely seen shields are a guess. shields missing here aren't tracked
     private static readonly uint[] PriorityOrder = [
         4320, //Forte
         4115, //Tempera Grassa
@@ -70,10 +57,8 @@ internal static class ShieldData {
         3186, //Huton
     ];
 
-    //status id -> place in the order above
     public static readonly IReadOnlyDictionary<uint, int> Priority = PriorityOrder.Select((item, i) => (item, i))
          .ToFrozenDictionary(x => x.item, x => x.i);
 
-    /// <summary>Whether a status is a damage-absorbing barrier: one of those listed above.</summary>
     public static bool IsBarrier(uint statusId) => Priority.ContainsKey(statusId);
 }

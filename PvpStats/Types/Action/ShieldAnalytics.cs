@@ -2,29 +2,24 @@ using System.Collections.Generic;
 
 namespace PvpStats.Types.Action;
 
-/// <summary>
-/// One player's barriers in a match. The scoreboard counts neither the
-/// barriers a player hands out nor the damage they soak, so these are worked
-/// out from each player's shield gauge. The game only exposes that gauge as a
-/// whole percentage of max HP, so a single barrier can be off by up to half a
-/// percent of the shielded player's max HP while totals stay unbiased.
-/// </summary>
+//shields aren't on the scoreboard, so these are worked out from each player's shield bar
+//the bar is in whole percent, so a single shield can be off by up to 0.5% of the target's max HP
 public class ShieldAnalytics {
-    /// <summary>Barrier this player put on anyone, themselves included.</summary>
+    //to anyone, including themselves
     public double Given { get; set; }
-    /// <summary>Of <see cref="Given"/>, what went on to absorb damage.</summary>
+    //part of Given that absorbed damage
     public double Effective { get; set; }
-    /// <summary>Damage barriers absorbed for this player, whoever cast them.</summary>
+    //by shields from anyone
     public double Absorbed { get; set; }
-    /// <summary>Damage this player dealt that other players' barriers absorbed. Null for matches recorded before this was kept.</summary>
+    //damage dealt that was absorbed by enemy shields. null for older matches
     public double? Blocked { get; set; }
-    /// <summary>Per barrier status id.</summary>
+    //by status id
     public Dictionary<uint, ShieldStatusAnalytics> Statuses { get; set; } = [];
 }
 
 public class ShieldStatusAnalytics {
     public double Given { get; set; }
     public double Effective { get; set; }
-    /// <summary>Times the status was put on someone (once per target).</summary>
+    //once per target
     public int Applications { get; set; }
 }

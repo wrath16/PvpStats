@@ -5,29 +5,15 @@ using System.Numerics;
 
 namespace PvpStats.Helpers;
 
-/// <summary>
-/// Where the medicine kits are on each arena. They never move, but the game
-/// only reports who picked one up, so a pickup is matched to the kit nearest
-/// the player.
-/// </summary>
+//medicine kit positions. the game only says who picked one up, so pickups are matched to the nearest kit
 public static class MedicineKitData {
-    /// <summary>The first ones appear this long after the gates open.</summary>
+    //after the gates open
     public const float SpawnSeconds = 30f;
-    /// <summary>One comes back this long after it is picked up.</summary>
     public const float RespawnSeconds = 30f;
-    /// <summary>
-    /// A pickup further than this from every kit is not matched to any. Kits
-    /// are at least 28 yalms apart, and of 574 recorded pickups 95% were
-    /// within 8 yalms of one and all but one within 17.
-    /// </summary>
+    //max distance to match a pickup to a kit. kits are at least 28y apart, and all but one of 574 logged pickups were within 17y
     public const float SnapDistance = 25f;
 
-    /// <summary>
-    /// World X and Z of every kit. An arena left out falls back to grouping the pickups.
-    /// Read from combat logs of 661 matches in December 2026: each is where the kit
-    /// object (base id 2012832) appeared, the same place every time. All of them first
-    /// appear 30.0s after the gates open.
-    /// </summary>
+    //X and Z, from the logs of 661 matches (Dec 2026, kit base id 2012832). arenas missing here fall back to grouping pickups
     public static readonly Dictionary<CrystallineConflictMap, Vector2[]> Spots = new() {
         { CrystallineConflictMap.Palaistra, [new(-70f, -10f), new(-50f, 30f), new(-21.9f, 10f), new(21.9f, -10f), new(50f, -30f), new(70f, 10f)] }, //76 matches
         { CrystallineConflictMap.VolcanicHeart, [new(-60f, 10f), new(-30f, -20f), new(30f, -20f), new(60f, 10f)] }, //76 matches
@@ -38,11 +24,7 @@ public static class MedicineKitData {
         { CrystallineConflictMap.ArcheiaHarmonias, [new(40f, 147.5f), new(81f, 100f), new(119f, 100f), new(160f, 52.5f)] }, //77 matches
     };
 
-    /// <summary>
-    /// Index into <paramref name="spots"/> for each pickup, or -1. Pickups must
-    /// be in time order. The nearest kit wins, unless it is still coming back
-    /// and another one in reach is not.
-    /// </summary>
+    //kit index for each pickup, or -1. pickups must be sorted by time. picks the nearest kit that isn't on cooldown
     public static int[] Assign(IReadOnlyList<Vector2> spots, IReadOnlyList<(float Time, Vector2 Position)> pickups) {
         var last = Enumerable.Repeat(float.NegativeInfinity, spots.Count).ToArray();
         var result = new int[pickups.Count];
@@ -54,7 +36,7 @@ public static class MedicineKitData {
                 .ToList();
             result[i] = -1;
             if(near.Count == 0) continue;
-            //a second of slack for the time the pickup took to reach us
+            //1s of slack for latency
             int free = near.FindIndex(x => time - last[x] >= RespawnSeconds - 1f);
             result[i] = near[free >= 0 ? free : 0];
             last[result[i]] = time;

@@ -4,27 +4,22 @@ namespace PvpStats.Helpers;
 
 public enum KeyActionKind {
     Defensive = 0,
-    //stun, silence, deep freeze, transformation, forced movement
+    //stun, silence, deep freeze, transformation, knockback
     CrowdControl = 1,
     //bind and heavy
     Hinder = 2,
     Guard = 3,
-    //Shield Smite or Chain Stratagem halving an enemy's Guard
+    //Shield Smite or Chain Stratagem on Guard
     GuardCrack = 4,
-    //a debuff that raises the damage an enemy takes
+    //damage taken debuff on an enemy
     Vulnerability = 5,
-    //a medicine kit picked up off the ground
     MedicineKit = 6,
-    //raises the damage allies deal
+    //damage buff on allies
     Amplification = 7,
 }
 
-/// <summary>
-/// Which actions get their own line on the match timeline besides limit
-/// breaks. Defensive cooldowns are listed by hand. Crowd control is not: any
-/// action that lands one of the statuses below on an enemy counts, so new or
-/// reworked actions are picked up without touching this file.
-/// </summary>
+//actions shown on the timeline besides limit breaks
+//defensives are listed by hand, crowd control is detected by the statuses below
 public static class KeyActionData {
     public static readonly HashSet<uint> Defensives = [
         29066, //Guardian
@@ -54,20 +49,17 @@ public static class KeyActionData {
         39212, //Tempera Grassa
     ];
 
-    //hits enemies, but its damage reduction goes to the dancer and their Dance Partner
+    //hits enemies, but the damage reduction goes to the dancer and their Dance Partner
     public const uint FanDance = 29428;
     public const uint FanDanceStatus = 2052;
 
     public const uint Expedient = 29236;
     public const uint StarPrism = 39216;
-    /// <summary>Gives allies nearby the damage of <see cref="StarPrism"/>, just after it hits.</summary>
+    //buff for nearby allies, right after Star Prism hits
     public const uint StarPrismAllies = 39217;
     public const uint SaberDanceStatus = 2022;
 
-    /// <summary>
-    /// Actions that raise the damage allies deal, and the status that does it. Celestial
-    /// River and Final Fantasia do too, but the timeline already has limit breaks.
-    /// </summary>
+    //action -> damage buff it gives allies. Celestial River and Final Fantasia are already shown as limit breaks
     public static readonly Dictionary<uint, uint> Amplifications = new() {
         { Expedient, 3093 },
         { 41494, 2282 }, //Embolden
@@ -76,7 +68,7 @@ public static class KeyActionData {
         { StarPrismAllies, 4119 },
     };
 
-    //these hit enemies, and the Dance Partner gets the status shortly after
+    //the Dance Partner gets the status shortly after the hit
     public const double SaberDanceSeconds = 2;
 
     public static readonly HashSet<uint> GuardActions = [
@@ -85,15 +77,15 @@ public static class KeyActionData {
         29056, //Purify
     ];
 
-    //used on an enemy in Guard these halve it, and do not apply their usual effect
+    //halve Guard instead of applying their usual effect
     public static readonly HashSet<uint> GuardCrackActions = [
         41430, //Shield Smite
         29716, //Chain Stratagem
     ];
 
-    /// <summary>How long before a Guard is seen halved the action that did it can have landed.</summary>
+    //max time between the hit and Guard being seen halved
     public const double GuardCrackSeconds = 1.0;
-    /// <summary>An action is seen when it is used and again when it lands. Only the first has the full animation lock.</summary>
+    //the same action shows up on use and on hit. only the first has the full animation lock
     public const float UseAnimationLock = 0.5f;
 
     public static readonly HashSet<uint> HardControl = [
@@ -107,9 +99,7 @@ public static class KeyActionData {
         3021, //Unguarded
     ];
 
-    //debuffs that raise damage taken: any action that lands one on an enemy counts.
-    //Miracle of Nature does too but is crowd control first, and Relentless Shrapnel
-    //comes from a limit break, which the timeline already has
+    //damage taken debuffs. Miracle of Nature is left out since it's crowd control, and Relentless Shrapnel since it's from a limit break
     public static readonly HashSet<uint> Vulnerabilities = [
         3154, //Chain Saw
         4283, //Shield Smite
@@ -126,9 +116,9 @@ public static class KeyActionData {
         1345, //Bind
     ];
 
-    //knockback and draw-in action effects
+    //knockbacks and draw-ins
     public static bool IsDisplacement(byte effectType) => effectType >= 32 && effectType <= 35;
 
-    /// <summary>Events closer together than this from one player's one action are the same use.</summary>
+    //same player and action within this time is one use
     public const double MergeSeconds = 1.5;
 }

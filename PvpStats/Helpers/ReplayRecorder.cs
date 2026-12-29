@@ -9,15 +9,12 @@ using System.Linq;
 
 namespace PvpStats.Helpers;
 
-/// <summary>
-/// Collects replay samples during a match. A sample is only kept when
-/// something changed, so standing still costs nothing. Safe to write to from
-/// the game thread while another thread saves.
-/// </summary>
+//records replay samples during a match. unchanged samples are skipped
+//locked, since saving happens on another thread
 internal class ReplayRecorder {
-    /// <summary>Seconds between samples.</summary>
+    //in seconds
     public const double Interval = 0.2;
-    //respawns and teleports are further than anyone walks between samples
+    //anything further between two samples is a respawn or teleport
     private const float JumpDistance = 30f;
 
     private sealed class Track {
@@ -39,11 +36,11 @@ internal class ReplayRecorder {
     private bool _anyCrystal;
     private readonly List<ReplayPickup> _pickups = [];
     private readonly List<ReplayMarker> _markers = [];
-    //object id -> its marker while it is on the field, and when it was last seen
+    //object id -> marker and when it was last seen
     private readonly Dictionary<ulong, (ReplayMarker Marker, float Seen)> _live = [];
-    //object id -> the cast being followed
+    //object id -> current cast
     private readonly Dictionary<ulong, ReplayMarker> _casts = [];
-    //player alias -> their circle on the ground, and whether its status has been seen on them yet
+    //player alias -> their circle, and whether the status has been seen yet
     private readonly Dictionary<string, (ReplayMarker Marker, bool Seen)> _circles = [];
     private readonly List<ReplayElixir> _elixirs = [];
     //player alias -> the Standard-issue Elixir they are casting
@@ -52,7 +49,7 @@ internal class ReplayRecorder {
     private readonly LimitGaugeReader _limitGaugeReader = new();
     //seconds between kept positions of something that moves
     private const float PathInterval = 1f;
-    //feathers turn sharp corners
+    //feathers turn sharply
     private const float FeatherPathInterval = 0.4f;
 
     public DateTime Start { get; }
@@ -87,7 +84,7 @@ internal class ReplayRecorder {
         }
     }
 
-    /// <summary>Read everyone's limit gauge. Game thread only.</summary>
+    //game thread only
     public void SampleLimitGauges(IGameGui gameGui, float time, IReadOnlyDictionary<string, IPlayerCharacter> players, string? localAlias) {
         lock(_lock) {
             _limitGaugeReader.Update(gameGui, _limitGauge, time, players, localAlias);
@@ -118,7 +115,6 @@ internal class ReplayRecorder {
         }
     }
 
-    /// <summary>An arena object is on the field this sample.</summary>
     public void SeeMarker(ulong id, ReplayMarkerKind kind, float time, float x, float z) {
         lock(_lock) {
             if(!_live.TryGetValue(id, out var live) || live.Marker.Kind != kind) {
@@ -136,7 +132,7 @@ internal class ReplayRecorder {
         }
     }
 
-    /// <summary>A trick floor flipped. Kept once per flip: it arrives as a packet per player thrown.</summary>
+    //the game sends one packet per player thrown, so duplicates are skipped
     public void AddFlip(float time, float x, float z) {
         lock(_lock) {
             if(_markers.Any(m => m.Kind == ReplayMarkerKind.Flip && MathF.Abs(m.Start - time) < 1f && MathF.Abs(m.X - x) < 1f && MathF.Abs(m.Z - z) < 1f)) return;
@@ -144,10 +140,7 @@ internal class ReplayRecorder {
         }
     }
 
-    /// <summary>
-    /// An arena NPC is casting. Each cast is kept once, where it was last seen: one that has
-    /// just moved is still in its old place when the cast begins.
-    /// </summary>
+    //saves each cast once, at the last position seen, since the NPC may have only just moved when it starts
     public void SeeCast(ulong id, ReplayMarkerKind kind, uint actionId, float start, float end, float x, float z) {
         lock(_lock) {
             if(_casts.TryGetValue(id, out var cast) && start < cast.End - 0.05f) {
@@ -161,7 +154,7 @@ internal class ReplayRecorder {
         }
     }
 
-    /// <summary>A limit break, Seraph or turret put a circle on the ground, or moved it. Kept once per use, however many packets it takes.</summary>
+    //ignores repeat packets of the same use
     public void AddLimitCircle(string alias, uint actionId, float time, float x, float z) {
         lock(_lock) {
             float seconds = LimitCircleData.Circles[actionId].Seconds;
@@ -174,12 +167,12 @@ internal class ReplayRecorder {
             }
             ReplayMarker marker = new() { Kind = ReplayMarkerKind.LimitCircle, Id = actionId, Start = time, End = end, X = x, Z = z, Player = alias };
             _markers.Add(marker);
-            //these have the status before the circle is there, so losing it right after counts too
+            //these get the status before the circle appears
             _circles[alias] = (marker, actionId is (uint)LimitBreak.Mesotes2 or LimitCircleData.SummonSeraph or LimitCircleData.BishopAutoturret);
         }
     }
 
-    /// <summary>A circle goes early if its user loses the status for it, as in a knockout.</summary>
+    //ends the circle early if the caster loses the status, e.g. on death
     public void SeeStatuses(string alias, float time, IEnumerable<uint> statuses) {
         lock(_lock) {
             if(!_circles.TryGetValue(alias, out var circle)) return;
@@ -192,12 +185,12 @@ internal class ReplayRecorder {
         }
     }
 
-    /// <summary>Whether a player is casting Standard-issue Elixir this sample, and when that cast began.</summary>
+    //start is when the cast began, null if not casting
     public void SeeElixir(string alias, float time, float? start) {
         lock(_lock) {
             if(_drinking.TryGetValue(alias, out var elixir)) {
                 elixir.End = time;
-                //a cast that began later is another one
+                //new cast
                 if(start == null || start > elixir.Start + 0.3f) {
                     if(start != null) elixir.End = start.Value;
                     _drinking.Remove(alias);
@@ -210,7 +203,7 @@ internal class ReplayRecorder {
         }
     }
 
-    /// <summary>Forget whatever was not seen this sample: it has left the field, and its id may be used again.</summary>
+    //drops anything not seen this sample. object ids get reused
     public void EndSample(float time) {
         lock(_lock) {
             foreach(var id in _live.Keys.ToList()) {
@@ -219,7 +212,6 @@ internal class ReplayRecorder {
         }
     }
 
-    /// <summary>A copy of everything recorded so far.</summary>
     public ReplayRecording Snapshot() {
         lock(_lock) {
             ReplayRecording recording = new() { Start = Start };
@@ -240,10 +232,7 @@ internal class ReplayRecorder {
         }
     }
 
-    /// <summary>
-    /// Where a player was at a time, moving only between consecutive samples:
-    /// a longer gap means they stood still, and a long jump is a respawn.
-    /// </summary>
+    //only interpolates between consecutive samples. a longer gap means standing still, a long jump is a respawn
     public static (float X, float Z, float Rotation) Interpolate(List<ReplayCodec.PlayerSample> samples, int index, float time) {
         var a = samples[index];
         if(index + 1 >= samples.Count) return (a.X, a.Z, a.Rotation);

@@ -79,12 +79,12 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     private Vector2? _savedCastsSize;
     private bool _firstDraw = true;
     private ulong _scoreboardTicks = 0;
-    //2 and 1 while the window is being fitted again after the scoreboard's columns changed
+    //counts down while the window is resized after a column change
     private int _scoreboardRefit = 0;
     private readonly bool _easterEgg = false;
     private readonly CrystallineConflictMatchTimeline? _timeline;
     private CrystallineConflictReplayView? _replayView;
-    //a time was clicked in the timeline: go to the replay's tab
+    //switch to the replay tab, after clicking a time in the timeline
     private bool _openReplay;
     private Vector2? _savedReplaySize;
     private static readonly Vector2 _defaultReplaySize = new(900, 800);
@@ -94,23 +94,22 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     private bool _triggerScoreboardSort;
     private bool MitigationCountsGuard => Plugin.Configuration.MitigationCountsGuardCC ?? true;
     private Dictionary<string, AmplificationAnalytics>? _amplification;
-    //adds the extra damage a player's amplifications gave other players to their Damage Dealt
+    //count damage from a player's buffs and debuffs in their Damage Dealt
     private bool DamageCountsAmplification => Plugin.Configuration.DamageCountsAmplificationCC ?? false;
-    //adds what enemy shields absorbed of a player's hits to their Damage Dealt, and to their team's
+    //count damage absorbed by enemy shields in Damage Dealt
     private bool DamageCountsShields => Plugin.Configuration.DamageCountsShieldsCC ?? false;
-    //matches recorded before this was tracked do not have it
+    //false for older matches
     private bool _hasShieldDamage;
     private Dictionary<string, HealingAnalytics>? _healing;
     private readonly Dictionary<CrystallineConflictTeamName, double> _teamRecuperate = [];
-    //every job has Recuperate and Standard-issue Elixir, so they can be left out of HP Restored
+    //leave Recuperate and Standard-issue Elixir out of HP Restored if off
     private bool HealingCountsRecuperate => Plugin.Configuration.HealingCountsRecuperateCC ?? true;
-    //matches recorded before overheal was tracked have no effective healing
+    //false for older matches
     private bool _hasEffectiveHealing;
     private bool _hasHealingReduced;
-    //the match has data for the columns the game does not give: shielding, effective healing, damage mitigated and so on
+    //match has data for the advanced columns
     private bool _hasAdvancedData;
     private bool AdvancedScoreboard => Plugin.Configuration.ShowAdvancedScoreboardCC ?? false;
-    //arena events: eruption, bomb cores picked up, turbulence, pneumatic parade, heat wave, sandpit creatures
     private bool _arenaEventFilter = true;
     private readonly Dictionary<KeyActionKind, bool> _keyActionFilters = new() {
         { KeyActionKind.Defensive, true },
@@ -312,24 +311,22 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 limitBreakCasts.Add(new(mEvent, effectEvent, _snapshotStyle == SnapshotStyle.Impact));
             }
             _consolidatedEvents = [.. _consolidatedEvents, .. limitBreakCasts];
-            //arena events
             foreach(var arenaEvent in _timeline.ArenaEvents ?? []) {
                 if(Match.MatchStartTime != null && arenaEvent.Timestamp < Match.MatchStartTime) continue;
                 _consolidatedEvents.Add(arenaEvent);
             }
-            //defensive cooldowns and crowd control
             foreach(var keyAction in _timeline.KeyActions ?? []) {
                 if(string.IsNullOrEmpty(keyAction.Actor)) continue;
-                //anything pressed while waiting at the gates
+                //used before the gates opened
                 if(Match.MatchStartTime != null && keyAction.Timestamp < Match.MatchStartTime) continue;
                 var action = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>(ClientLanguage.English).GetRowOrDefault(keyAction.ActionId);
                 if(action == null) continue;
-                //older matches have it as a defensive
+                //saved as a defensive in older matches
                 if(keyAction.ActionId == KeyActionData.Expedient) {
                     keyAction.Kind = KeyActionKind.Amplification;
                     keyAction.StatusId = KeyActionData.Amplifications[KeyActionData.Expedient];
                 }
-                //older matches saved the enemies it hit
+                //older matches saved the enemies hit instead of the Dance Partner
                 if(keyAction.ActionId == KeyActionData.FanDance) {
                     var team = Match.Players.FirstOrDefault(x => x.Alias.Equals((PlayerAlias)keyAction.Actor))?.Team;
                     keyAction.Targets.RemoveAll(x => Match.Players.FirstOrDefault(y => y.Alias.Equals((PlayerAlias)x))?.Team != team);
@@ -720,12 +717,12 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                                 }
                                 CurrentTab = "Scoreboard";
                             } else if(_scoreboardRefit == 2) {
-                                //the columns changed. one narrow frame first: while the window fits itself it only ever grows
+                                //columns changed. auto resize only grows the window, so force one narrow frame first
                                 Flags &= ~ImGuiWindowFlags.AlwaysAutoResize;
                                 SetWindowSize(new Vector2(SizeConstraints!.Value.MinimumSize.X, ImGui.GetWindowSize().Y / ImGuiHelpers.GlobalScale));
                                 _scoreboardRefit = 1;
                             } else if(_scoreboardRefit == 1) {
-                                //then let it fit itself again, as when it was opened
+                                //then turn auto resize back on
                                 _scoreboardRefit = 0;
                                 _scoreboardTicks = 0;
                                 _savedScoreboardSize = null;
@@ -822,8 +819,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         float teamFilterX = ImGui.GetCursorPosX();
         _teamQuickFilter.Draw();
 
-        //to the right of the team filter. that is a table, which takes up the rest of the line,
-        //so this is placed by position: anything put after it would push the window wider
+        //the team filter table fills the rest of the line, so this is placed by position to avoid widening the window
         if(_hasAdvancedData) {
             float teamFilterWidth = 2 * (55f * ImGuiHelpers.GlobalScale + 2 * ImGui.GetStyle().CellPadding.X);
             ImGui.SameLine(teamFilterX + teamFilterWidth + ImGui.GetStyle().ItemSpacing.X * 2.5f * ImGuiHelpers.GlobalScale);
@@ -897,9 +893,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
 
         var drawShields = _shields != null && !Match.Flags.HasFlag(CCValidationFlag.UnvalidatedGameVersion);
 
-        //hiding columns old matches have no data for
+        //hide columns that older matches have no data for
         var totalColumns = 15 + (_hasEffectiveHealing ? 1 : 0) + (drawShields ? 2 : 0) + (_mitigation != null ? 1 : 0) + (_hasHealingReduced ? 1 : 0);
-        //a table keeps which columns are shown by their position, so each set of columns needs its own id
+        //column visibility is saved by index, so each set of columns needs its own table id
         using var table = ImRaii.Table($"postmatchplayers##{Match.Id}{totalColumns}", totalColumns, tableFlags);
         if(!table) return;
         var widthStyle = Plugin.Configuration.StretchScoreboardColumns ?? false ? ImGuiTableColumnFlags.WidthStretch : ImGuiTableColumnFlags.WidthFixed;
@@ -1233,7 +1229,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             .Where(x => x.Value >= 0.5)
             .OrderByDescending(x => x.Value)
             .ToList();
-        //whatever the scoreboard counted that was not seen
+        //anything on the scoreboard we didn't see
         double other = hpRestored - healing.Healed;
         if(sources.Count == 0 && other < 1) return;
         using var tooltip = ImRaii.Tooltip();
@@ -1600,11 +1596,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         }
     }
 
-    /// <summary>
-    /// Loads what the scoreboard's extra columns and options need. Nothing is
-    /// loaded unless "Advanced" is ticked, so everything that hangs
-    /// off these stays hidden.
-    /// </summary>
+    //does nothing unless "Advanced" is ticked
     private void LoadAdvancedScoreboard() {
         _mitigation = null;
         _amplification = null;
@@ -1622,7 +1614,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             return;
         }
 
-        //these go by fixed values per status, which a game patch can change
+        //based on fixed values per status, which can change in a patch
         bool validated = !Match.Flags.HasFlag(CCValidationFlag.UnvalidatedGameVersion);
         _mitigation = validated ? _timeline.PlayerMitigationAnalytics : null;
         _amplification = validated ? _timeline.PlayerAmplificationAnalytics : null;
@@ -1758,9 +1750,9 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         DrawKnockoutResources(mEvent);
     }
 
-    //victim's MP and Guard availability at the time of a knockout
+    //victim's MP and Guard cooldown
     private void DrawKnockoutResources(KnockoutEvent mEvent) {
-        //older matches did not record these
+        //missing in older matches
         if(mEvent.VictimLastAliveMP == null || !(Plugin.Configuration.ShowKnockoutResourcesCC ?? true)) {
             return;
         }
@@ -1817,7 +1809,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
 
     private void DrawEvent(ArenaEvent mEvent) {
         using var style = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
-        //the first player, with the rest on hover
+        //first player, the rest in a tooltip
         void Players() {
             if(mEvent.Players.Count == 0) return;
             DrawPlayer((PlayerAlias)mEvent.Players[0]);

@@ -4,14 +4,14 @@ using System.IO;
 
 namespace PvpStats.Helpers;
 
-/// <summary>Packs and unpacks replay samples. No game dependencies.</summary>
+//packs replay samples
 internal static class ReplayCodec {
     public readonly record struct PlayerSample(float Time, float X, float Z, float Rotation, uint Hp, uint Mp, byte Shield);
     public readonly record struct CrystalSample(float Time, float X, float Z);
 
     public const int PlayerSampleSize = 11;
     public const int CrystalSampleSize = 6;
-    //time is stored in tenths of a second, positions in 1/50 yalm
+    //time in 0.1s, position in 1/50 yalm
     private const float TimeScale = 10f;
     private const float PositionScale = 50f;
 
@@ -61,7 +61,7 @@ internal static class ReplayCodec {
         return samples;
     }
 
-    /// <summary>Index of the last sample at or before a time, or -1.</summary>
+    //last sample at or before time, or -1
     public static int IndexAt<T>(List<T> samples, float time, Func<T, float> timeOf) {
         int low = 0, high = samples.Count - 1, found = -1;
         while(low <= high) {

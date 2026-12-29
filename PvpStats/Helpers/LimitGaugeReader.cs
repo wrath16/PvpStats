@@ -8,23 +8,20 @@ using System.Linq;
 
 namespace PvpStats.Helpers;
 
-/// <summary>
-/// Reads limit gauges in Crystalline Conflict. The game only gives the exact number for
-/// yourself, but draws everyone's as a small bar in the two team lists. Reading it off
-/// those lists is an idea from SeitonSense (github.com/Tykku/SeitonSense, MIT).
-/// </summary>
+//the exact limit gauge is only available for the local player, so the rest are read from the bars in the team lists
+//idea from SeitonSense (github.com/Tykku/SeitonSense, MIT)
 internal sealed unsafe class LimitGaugeReader {
     private static readonly string[] TeamLists = ["PvPMKSPartyList1", "PvPMKSPartyList3"];
     private const uint FirstRow = 6;
     private const int RowCount = 5;
-    //a row's name and the two layers of its gauge, from the game's PvPMKSPartyList5 and PvPMKSEnemyList5 layouts
+    //node ids for the name and both gauge layers in PvPMKSPartyList5 and PvPMKSEnemyList5
     private static readonly (uint Name, uint GaugeA, uint GaugeB)[] RowLayouts = [(21, 8, 9), (15, 3, 4)];
 
-    //whose row each one is. kept because a cast is shown in place of the name
+    //cached because casts replace the name
     private readonly string?[] _rows = new string?[TeamLists.Length * RowCount];
     private readonly bool[] _bars = new bool[TeamLists.Length * RowCount];
 
-    /// <summary>Your own gauge in percent, or null when it is not a PvP one.</summary>
+    //local player's gauge in percent
     private static byte? ReadExact() {
         var controller = LimitBreakController.Instance();
         if(controller == null || !controller->IsPvP || controller->BarUnits == 0) return null;
@@ -77,7 +74,7 @@ internal sealed unsafe class LimitGaugeReader {
 
     private static float? Width(AtkResNode* node) => node->IsVisible() ? node->Width * node->ScaleX : null;
 
-    /// <summary>For the log: how well the bars matched.</summary>
+    //for the log
     public string Describe(LimitGaugeTrack track) =>
         $"Limit gauges: {_bars.Count(x => x)}/10 bars found, {_rows.Count(x => x != null)}/10 rows matched to players, {track.Describe()}";
 }
