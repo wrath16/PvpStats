@@ -25,6 +25,16 @@ public class ReplayRecording {
     public List<ReplayPickup>? Pickups { get; set; }
     /// <summary>Null for matches recorded before these were kept.</summary>
     public List<ReplayMarker>? Markers { get; set; }
+    /// <summary>Every Standard-issue Elixir cast, finished or not, in order. Null for matches recorded before these were kept.</summary>
+    public List<ReplayElixir>? Elixirs { get; set; }
+}
+
+/// <summary>A player casting Standard-issue Elixir. Times are seconds since <see cref="ReplayRecording.Start"/>.</summary>
+public class ReplayElixir {
+    /// <summary>Player alias.</summary>
+    public string Player { get; set; } = "";
+    public float Start { get; set; }
+    public float End { get; set; }
 }
 
 /// <summary>Something an arena event put on the map: a bomb, an orb, a tornado, a creature, or one of them casting.</summary>

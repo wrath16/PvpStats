@@ -33,6 +33,8 @@ internal class CrystallineConflictReplayView {
         public List<LimitGaugeTrack.Sample> LimitGauge = [];
         //while shrunk by the onmyoji's gaze
         public List<(float From, float To)> Minis = [];
+        //while casting Standard-issue Elixir
+        public List<(float From, float To)> Elixirs = [];
     }
 
     //only for an arena MedicineKitData has no spots for: pickups closer together than this are the same kit
@@ -62,7 +64,7 @@ internal class CrystallineConflictReplayView {
     //each time a sandpit creature is up
     private readonly List<(ReplayMarkerKind Kind, Vector2 Position, float From, float To)> _creatures = [];
     private readonly bool _hasKits;
-    //kits are drawn with the Standard-issue Elixir's icon
+    //the Standard-issue Elixir's icon, which kits are drawn with too
     private readonly uint _kitIcon;
     private readonly uint _heatWaveIcon;
     private readonly uint _windIcon;
@@ -126,6 +128,7 @@ internal class CrystallineConflictReplayView {
                 MaxHp = replay.MaxHp.TryGetValue(alias, out uint maxHp) ? maxHp : 0,
                 Samples = samples,
                 LimitGauge = LimitGaugeTrack.Read(replay.LimitGauge?.GetValueOrDefault(alias)),
+                Elixirs = [.. (replay.Elixirs ?? []).Where(x => x.Player == alias).Select(x => (x.Start, x.End))],
             });
         }
         _tracks = [.. _tracks.OrderByDescending(x => x.Friendly).ThenBy(x => x.Job)];
@@ -531,10 +534,17 @@ internal class CrystallineConflictReplayView {
                     drawList.AddRectFilled(barMin, barMin + new Vector2(width * Math.Clamp(sample.Shield / 100f, 0, 1), 2f), 0xFF7FE9FF);
                 }
                 drawList.AddRectFilled(barMin + new Vector2(0, 5f), barMin + new Vector2(width * Math.Clamp(sample.Mp / 10000f, 0, 1), 7f), 0xFFC5D322);
+                float iconBottom = barMin.Y - 3f;
                 if(_showArena && _miniIcon != 0 && track.Minis.Any(x => _time >= x.From && _time < x.To)) {
                     Vector2 iconSize = new Vector2(18f, 24f) * ImGuiHelpers.GlobalScale;
-                    Vector2 iconMin = new(point.X - iconSize.X / 2f, barMin.Y - 3f - iconSize.Y);
+                    Vector2 iconMin = new(point.X - iconSize.X / 2f, iconBottom - iconSize.Y);
                     drawList.AddImage(_plugin.WindowManager.GetTextureHandle(_miniIcon), iconMin, iconMin + iconSize);
+                    iconBottom = iconMin.Y - 2f;
+                }
+                if(_kitIcon != 0 && track.Elixirs.Any(x => _time >= x.From && _time < x.To)) {
+                    Vector2 iconSize = new Vector2(24f) * ImGuiHelpers.GlobalScale;
+                    Vector2 iconMin = new(point.X - iconSize.X / 2f, iconBottom - iconSize.Y);
+                    drawList.AddImage(_plugin.WindowManager.GetTextureHandle(_kitIcon), iconMin, iconMin + iconSize);
                 }
             } else if(dead && LimitGaugeOf(track) is { } kept) {
                 //a knockout does not take the limit gauge away, so it stays where it was

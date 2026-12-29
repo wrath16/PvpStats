@@ -45,6 +45,9 @@ internal class ReplayRecorder {
     private readonly Dictionary<ulong, ReplayMarker> _casts = [];
     //player alias -> their circle on the ground, and whether its status has been seen on them yet
     private readonly Dictionary<string, (ReplayMarker Marker, bool Seen)> _circles = [];
+    private readonly List<ReplayElixir> _elixirs = [];
+    //player alias -> the Standard-issue Elixir they are casting
+    private readonly Dictionary<string, ReplayElixir> _drinking = [];
     private readonly LimitGaugeTrack _limitGauge = new();
     private readonly LimitGaugeReader _limitGaugeReader = new();
     //seconds between kept positions of something that moves
@@ -189,6 +192,24 @@ internal class ReplayRecorder {
         }
     }
 
+    /// <summary>Whether a player is casting Standard-issue Elixir this sample, and when that cast began.</summary>
+    public void SeeElixir(string alias, float time, float? start) {
+        lock(_lock) {
+            if(_drinking.TryGetValue(alias, out var elixir)) {
+                elixir.End = time;
+                //a cast that began later is another one
+                if(start == null || start > elixir.Start + 0.3f) {
+                    if(start != null) elixir.End = start.Value;
+                    _drinking.Remove(alias);
+                }
+            }
+            if(start == null || _drinking.ContainsKey(alias)) return;
+            elixir = new() { Player = alias, Start = start.Value, End = time };
+            _drinking[alias] = elixir;
+            _elixirs.Add(elixir);
+        }
+    }
+
     /// <summary>Forget whatever was not seen this sample: it has left the field, and its id may be used again.</summary>
     public void EndSample(float time) {
         lock(_lock) {
@@ -214,6 +235,7 @@ internal class ReplayRecorder {
             recording.Markers = [.. _markers.Select(x => new ReplayMarker {
                 Kind = x.Kind, Id = x.Id, Start = x.Start, End = x.End, X = x.X, Z = x.Z, Path = x.Path == null ? null : [.. x.Path], Player = x.Player,
             })];
+            recording.Elixirs = [.. _elixirs.Select(x => new ReplayElixir { Player = x.Player, Start = x.Start, End = x.End })];
             return recording;
         }
     }
