@@ -15,6 +15,8 @@ public enum KeyActionKind {
     Vulnerability = 5,
     //a medicine kit picked up off the ground
     MedicineKit = 6,
+    //raises the damage allies deal
+    Amplification = 7,
 }
 
 /// <summary>
@@ -31,7 +33,6 @@ public static class KeyActionData {
         29093, //the Blackest Night
         41443, //Heart of Corundum
         29227, //Aquaveil
-        29236, //Expedient
         29237, //Summon Seraph
         29253, //Macrocosmos
         29482, //Riddle of Earth
@@ -56,6 +57,27 @@ public static class KeyActionData {
     //hits enemies, but its damage reduction goes to the dancer and their Dance Partner
     public const uint FanDance = 29428;
     public const uint FanDanceStatus = 2052;
+
+    public const uint Expedient = 29236;
+    public const uint StarPrism = 39216;
+    /// <summary>Gives allies nearby the damage of <see cref="StarPrism"/>, just after it hits.</summary>
+    public const uint StarPrismAllies = 39217;
+    public const uint SaberDanceStatus = 2022;
+
+    /// <summary>
+    /// Actions that raise the damage allies deal, and the status that does it. Celestial
+    /// River and Final Fantasia do too, but the timeline already has limit breaks.
+    /// </summary>
+    public static readonly Dictionary<uint, uint> Amplifications = new() {
+        { Expedient, 3093 },
+        { 41494, 2282 }, //Embolden
+        { 29420, SaberDanceStatus }, //Saber Dance
+        { 41472, SaberDanceStatus }, //Dance of the Dawn
+        { StarPrismAllies, 4119 },
+    };
+
+    //these hit enemies, and the Dance Partner gets the status shortly after
+    public const double SaberDanceSeconds = 2;
 
     public static readonly HashSet<uint> GuardActions = [
         29054, //Guard

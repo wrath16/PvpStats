@@ -110,10 +110,8 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
     //the match has data for the columns the game does not give: shielding, effective healing, damage mitigated and so on
     private bool _hasAdvancedData;
     private bool AdvancedScoreboard => Plugin.Configuration.ShowAdvancedScoreboardCC ?? false;
-    //arena events: eruption, turbulence, pneumatic parade, heat wave, sandpit creatures
+    //arena events: eruption, bomb cores picked up, turbulence, pneumatic parade, heat wave, sandpit creatures
     private bool _arenaEventFilter = true;
-    //each bomb core picked up on the Volcanic Heart
-    private bool _bombCoreFilter = false;
     private readonly Dictionary<KeyActionKind, bool> _keyActionFilters = new() {
         { KeyActionKind.Defensive, true },
         { KeyActionKind.CrowdControl, false },
@@ -121,6 +119,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         { KeyActionKind.Guard, false },
         { KeyActionKind.GuardCrack, true },
         { KeyActionKind.Vulnerability, false },
+        { KeyActionKind.Amplification, true },
         { KeyActionKind.MedicineKit, true },
     };
     private readonly Dictionary<uint, string> _statusNames = [];
@@ -325,6 +324,11 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                 if(Match.MatchStartTime != null && keyAction.Timestamp < Match.MatchStartTime) continue;
                 var action = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>(ClientLanguage.English).GetRowOrDefault(keyAction.ActionId);
                 if(action == null) continue;
+                //older matches have it as a defensive
+                if(keyAction.ActionId == KeyActionData.Expedient) {
+                    keyAction.Kind = KeyActionKind.Amplification;
+                    keyAction.StatusId = KeyActionData.Amplifications[KeyActionData.Expedient];
+                }
                 //older matches saved the enemies it hit
                 if(keyAction.ActionId == KeyActionData.FanDance) {
                     var team = Match.Players.FirstOrDefault(x => x.Alias.Equals((PlayerAlias)keyAction.Actor))?.Team;
@@ -1563,6 +1567,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                             DrawKeyActionFilter("Bind and Heavy", KeyActionKind.Hinder, "Any action that landed a bind or heavy on an enemy.");
                             DrawKeyActionFilter("Guard and Purify", KeyActionKind.Guard, null);
                             DrawKeyActionFilter("Vulnerabilities", KeyActionKind.Vulnerability, "Any action that landed a debuff raising the damage an enemy takes: Shield Smite, Onslaught, Chain Stratagem, Toxikon, Dokumori and so on.");
+                            DrawKeyActionFilter("Amplifications", KeyActionKind.Amplification, "Actions that raise the damage allies deal, and who got it: Expedient, Embolden, Saber Dance, Dance of the Dawn and Star Prism.");
                             DrawKeyActionFilter("Medicine Kits", KeyActionKind.MedicineKit, "A medicine kit picked up off the ground.");
                             DrawKeyActionFilter("Guard Cracks", KeyActionKind.GuardCrack, "Shield Smite or Chain Stratagem used on an enemy in Guard, which halves what the Guard takes off.");
                         }
@@ -1573,14 +1578,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                                     ApplyTimelineFilters();
                                 });
                             }
-                            ImGuiHelper.HelpMarker("The arena's own events: eruptions on the Volcanic Heart, turbulence on Cloud Nine, the pneumatic parade on the Clockwork Castletown, and heat waves and sandpit creatures on the Red Sands.");
-                            ImGui.TableNextColumn();
-                            if(ImGui.Checkbox("Bomb Cores", ref _bombCoreFilter)) {
-                                RefreshQueue.QueueDataOperation(() => {
-                                    ApplyTimelineFilters();
-                                });
-                            }
-                            ImGuiHelper.HelpMarker("Each bomb core picked up on the Volcanic Heart, with the Hardcore stacks it brought the player to.");
+                            ImGuiHelper.HelpMarker("The arena's own events: eruptions and bomb cores picked up on the Volcanic Heart, turbulence on Cloud Nine, the pneumatic parade on the Clockwork Castletown, and heat waves and sandpit creatures on the Red Sands.");
                         }
                     }
                 }
@@ -1931,6 +1929,11 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
             if(AmplificationData.Statuses.TryGetValue(mEvent.StatusId, out var vulnerability)) {
                 ImGui.SameLine();
                 ImGui.TextDisabled($" (+{vulnerability.Bonus * 100:0}% damage taken)");
+            }
+        } else if(mEvent.Kind == KeyActionKind.Amplification) {
+            if(AmplificationData.Statuses.TryGetValue(mEvent.StatusId, out var amplification)) {
+                ImGui.SameLine();
+                ImGui.TextDisabled($" (+{amplification.Bonus * 100:0}% damage dealt)");
             }
         } else if(mEvent.StatusId != 0 && _statusNames.TryGetValue(mEvent.StatusId, out var statusName) && statusName.Length > 0) {
             ImGui.SameLine();
@@ -2911,7 +2914,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
                     }
                 }
             } else if(mEvent is ArenaEvent arena) {
-                if(!(arena.Kind == ArenaEventKind.BombCore ? _bombCoreFilter : _arenaEventFilter)) {
+                if(!_arenaEventFilter) {
                     continue;
                 }
                 foreach(var fragment in playerNames) {

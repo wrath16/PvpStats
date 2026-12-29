@@ -72,6 +72,8 @@ internal class CrystallineConflictMatchManager : IDisposable {
     private readonly HashSet<(uint, uint, uint)> _ticksSeen = [];
     //Shield Smite and Chain Stratagem seen on players lately, to tell who halved a Guard
     private readonly List<(DateTime Time, string Actor, uint ActionId, uint Target, bool Landed)> _guardCrackHits = [];
+    //latest Saber Dance or Dance of the Dawn by each dancer, waiting for their Dance Partner to get the status
+    private readonly Dictionary<uint, (DateTime Time, KeyActionEvent Event)> _saberDances = [];
     //players whose Guard is halved right now
     private readonly HashSet<uint> _guardHalved = [];
 
@@ -252,6 +254,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
             _playerAliases = [];
             _gatesOpen = false;
             _guardCrackHits.Clear();
+            _saberDances.Clear();
             _guardHalved.Clear();
             _lastArenaEvent.Clear();
             _hardcoreStacks.Clear();
@@ -649,7 +652,9 @@ internal class CrystallineConflictMatchManager : IDisposable {
                         _guardCrackHits.RemoveAll(x => (now - x.Time).TotalSeconds > KeyActionData.GuardCrackSeconds);
                         _guardCrackHits.Add((now, actorAlias, actionId, target.EntityId, effectHeader->AnimationLock < KeyActionData.UseAnimationLock));
                     }
-                    if(KeyActionData.Defensives.Contains(actionId)) {
+                    if(KeyActionData.Amplifications.TryGetValue(actionId, out var amplifies)) {
+                        if(amplifies != KeyActionData.SaberDanceStatus) keyTargets.Add(targetAlias);
+                    } else if(KeyActionData.Defensives.Contains(actionId)) {
                         keyTargets.Add(targetAlias);
                     } else if(controlStatus != 0 || displaced) {
                         keyTargets.Add(targetAlias);
@@ -697,7 +702,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 if(actionId == KeyActionData.FanDance) {
                     keyTargets = OthersWithStatus(KeyActionData.FanDanceStatus, casterEntityId);
                 }
-                AddKeyAction(now, actionId, actorAlias, keyTargets, keyStatus, keyDisplaced, keyVulnerability);
+                var keyEvent = AddKeyAction(now, actionId, actorAlias, keyTargets, keyStatus, keyDisplaced, keyVulnerability);
+                if(keyEvent != null && keyEvent.Kind == KeyActionKind.Amplification && keyEvent.StatusId == KeyActionData.SaberDanceStatus) {
+                    _saberDances[casterEntityId] = (now, keyEvent);
+                }
             }
 
             if(CombatHelper.IsLimitBreak(actionId) && actionEvent != null) {
@@ -1178,13 +1186,17 @@ internal class CrystallineConflictMatchManager : IDisposable {
         return status;
     }
 
-    private void AddKeyAction(DateTime now, uint actionId, string actor, List<string> targets, uint controlStatus, bool displaced, uint vulnerability) {
+    private KeyActionEvent? AddKeyAction(DateTime now, uint actionId, string actor, List<string> targets, uint controlStatus, bool displaced, uint vulnerability) {
         var events = _currentMatchTimeline?.KeyActions;
         if(events == null || _scoreboardPayloadReceived) {
-            return;
+            return null;
         }
         KeyActionKind kind;
-        if(KeyActionData.Defensives.Contains(actionId)) {
+        if(KeyActionData.Amplifications.TryGetValue(actionId, out var amplification)) {
+            kind = KeyActionKind.Amplification;
+            controlStatus = amplification;
+            if(actionId == KeyActionData.StarPrismAllies) actionId = KeyActionData.StarPrism;
+        } else if(KeyActionData.Defensives.Contains(actionId)) {
             kind = KeyActionKind.Defensive;
             controlStatus = 0;
         } else if(KeyActionData.GuardActions.Contains(actionId)) {
@@ -1192,7 +1204,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
             controlStatus = 0;
             targets = [];
         } else if(targets.Count == 0) {
-            return;
+            return null;
         } else if(displaced || KeyActionData.HardControl.Contains(controlStatus)) {
             kind = KeyActionKind.CrowdControl;
         } else if(controlStatus != 0) {
@@ -1227,6 +1239,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
         foreach(var target in targets) {
             if(!keyEvent.Targets.Contains(target)) keyEvent.Targets.Add(target);
         }
+        return keyEvent;
     }
 
     //a Guard was just halved: the Shield Smite or Chain Stratagem that landed on them last did it
@@ -1643,6 +1656,12 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 if(status.StatusId == ArenaEventData.Hardcore) hardcore = Math.Max((ushort)1, status.Param);
                 if(status.StatusId == ArenaEventData.HeatWave) heatWave = true;
                 if(status.StatusId == MitigationData.GuardHalved) guardHalved = true;
+                //more than 8 of its 10 seconds left: not from the one before
+                if(status.StatusId == KeyActionData.SaberDanceStatus && status.SourceId != pc.EntityId && Math.Abs(status.RemainingTime) > 8
+                    && _saberDances.TryGetValue(status.SourceId, out var dance) && (now - dance.Time).TotalSeconds < KeyActionData.SaberDanceSeconds
+                    && _playerAliases.TryGetValue(pc.EntityId, out var partner) && !dance.Event.Targets.Contains(partner)) {
+                    dance.Event.Targets.Add(partner);
+                }
                 //a pet's or turret's barrier belongs to its owner
                 uint source = status.SourceId;
                 if(!_playerAliases.ContainsKey(source)) {
