@@ -260,6 +260,22 @@ public sealed class Plugin : IDalamudPlugin {
     }
 #endif
 
+    //only runs on startup, so typing a number in the settings doesn't delete anything
+    private async Task DeleteOldReplays() {
+        if(!(Configuration.DeleteOldReplaysCC ?? false) || Configuration.DeleteReplaysAfterDaysCC < 1) return;
+        try {
+            var cutoff = DateTime.UtcNow.AddDays(-Configuration.DeleteReplaysAfterDaysCC);
+            var old = CCCache.Matches
+                .Where(x => x.TimelineId != null && x.DutyStartTime < cutoff && !(Configuration.KeepFavoriteReplaysCC && x.IsBookmarked))
+                .Select(x => x.TimelineId!)
+                .ToList();
+            int deleted = await Storage.DeleteCCReplays(old);
+            if(deleted > 0) Log.Information($"Deleted {deleted} replays older than {Configuration.DeleteReplaysAfterDaysCC} days.");
+        } catch(Exception e) {
+            Log.Error(e, "Could not delete old replays");
+        }
+    }
+
     private async Task Initialize() {
         if(Configuration.EnableDBCachingCC ?? true) {
             CCCache.EnableCaching();
@@ -304,6 +320,8 @@ public sealed class Plugin : IDalamudPlugin {
         });
 
         await Task.WhenAll(ccValidationTask, flValidationTask, rwValidationTask);
+
+        await DeleteOldReplays();
 
         await WindowManager.RefreshAll();
         Configuration.LastPluginVersion = currentVersion?.ToString() ?? "0.0.0.0";

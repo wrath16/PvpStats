@@ -670,6 +670,33 @@ internal class ConfigWindow : Window {
             });
         }
         ImGuiHelper.HelpMarker("Records where everyone is during a match so it can be played back from the match details. About 150 KB per match.");
+        bool deleteOldReplaysCC = _plugin.Configuration.DeleteOldReplaysCC ?? false;
+        if(ImGui.Checkbox("Delete old Crystalline Conflict replays", ref deleteOldReplaysCC)) {
+            _plugin.Configuration.DeleteOldReplaysCC = deleteOldReplaysCC;
+            _plugin.DataQueue.QueueDataOperation(() => {
+                _plugin.Configuration.Save();
+            });
+        }
+        ImGuiHelper.HelpMarker("Deletes the replays of older matches for good each time the plugin starts. The matches themselves, with their scoreboard and timeline, are kept. The database file does not get smaller, but new matches reuse the space.");
+        if(deleteOldReplaysCC) {
+            ImGui.Indent();
+            int deleteReplaysAfterDays = _plugin.Configuration.DeleteReplaysAfterDaysCC;
+            ImGui.SetNextItemWidth(ImGuiHelpers.GlobalScale * 100f);
+            if(ImGui.InputInt("days old or more", ref deleteReplaysAfterDays, 1, 30)) {
+                _plugin.Configuration.DeleteReplaysAfterDaysCC = Math.Clamp(deleteReplaysAfterDays, 1, 3650);
+                _plugin.DataQueue.QueueDataOperation(() => {
+                    _plugin.Configuration.Save();
+                });
+            }
+            bool keepFavoriteReplays = _plugin.Configuration.KeepFavoriteReplaysCC;
+            if(ImGui.Checkbox("Keep the replays of favorite matches", ref keepFavoriteReplays)) {
+                _plugin.Configuration.KeepFavoriteReplaysCC = keepFavoriteReplays;
+                _plugin.DataQueue.QueueDataOperation(() => {
+                    _plugin.Configuration.Save();
+                });
+            }
+            ImGui.Unindent();
+        }
         bool enableTimelineFL = _plugin.Configuration.EnableTimelineFL ?? true;
         if(ImGui.Checkbox("Frontline Timeline Tracking", ref enableTimelineFL)) {
             _plugin.Configuration.EnableTimelineFL = enableTimelineFL;
