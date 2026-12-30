@@ -1485,12 +1485,14 @@ internal class CrystallineConflictMatchManager : IDisposable {
         } else {
             return;
         }
-        foreach(var status in target.StatusList) {
-            if(!MitigationData.Nullifying.Contains(status.StatusId)) continue;
-            _mitigationShares.Clear();
-            _mitigationShares.Add(new(ResolvePlayerSource(status.SourceId), status.StatusId, typical));
-            CreditMitigation(_mitigationShares);
-            return;
+        foreach(uint statusId in MitigationData.Nullifying) {
+            foreach(var status in target.StatusList) {
+                if(status.StatusId != statusId) continue;
+                _mitigationShares.Clear();
+                _mitigationShares.Add(new(ResolvePlayerSource(status.SourceId), statusId, typical));
+                CreditMitigation(_mitigationShares);
+                return;
+            }
         }
     }
 

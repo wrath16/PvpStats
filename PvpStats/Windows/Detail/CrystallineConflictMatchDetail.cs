@@ -932,7 +932,7 @@ internal class CrystallineConflictMatchDetail : MatchDetail<CrystallineConflictM
         }
         if(_mitigation != null && ImGui.TableNextColumn()) {
             ImGuiHelper.DrawTableHeader("Damage\nMitigated");
-            ImGuiHelper.WrappedTooltip("Damage prevented by the player's damage reductions, such as Guard, Chiten, Phalanx on the party or Horrid Roar on an enemy.\n\nCalculated per hit from the damage that got through. Hits nullified by Mesotes count as that action's usual damage. Direct hits only, no damage over time.");
+            ImGuiHelper.WrappedTooltip("Damage prevented by the player's damage reductions, such as Guard, Chiten, Phalanx on the party or Horrid Roar on an enemy.\n\nCalculated per hit from the damage that got through. Hits nullified by Mesotes or Hallowed Ground count as that action's usual damage. Direct hits only, no damage over time.");
         }
         if(_hasHealingReduced && ImGui.TableNextColumn()) {
             ImGuiHelper.DrawTableHeader("Healing\nReduced");
