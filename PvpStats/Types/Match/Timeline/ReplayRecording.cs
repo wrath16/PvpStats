@@ -41,7 +41,7 @@ public class ReplayMarker {
     public float Z { get; set; }
     //time, X, Z repeated. only for markers that move
     public List<float>? Path { get; set; }
-    //caster of a ground circle
+    //caster of a ground circle, or who took a pile of gold. null if unknown
     public string? Player { get; set; }
 }
 

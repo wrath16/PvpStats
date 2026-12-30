@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 
 namespace PvpStats.Helpers;
 
@@ -36,6 +37,8 @@ internal class ReplayRecorder {
     private bool _anyCrystal;
     private readonly List<ReplayPickup> _pickups = [];
     private readonly List<ReplayMarker> _markers = [];
+    //X and Z are the player's
+    private readonly List<ReplayPickup> _goldPickups = [];
     //object id -> marker and when it was last seen
     private readonly Dictionary<ulong, (ReplayMarker Marker, float Seen)> _live = [];
     //object id -> current cast
@@ -112,6 +115,27 @@ internal class ReplayRecorder {
     public void AddPickup(string alias, float time, float x, float z) {
         lock(_lock) {
             _pickups.Add(new() { Player = alias, Time = time, X = x, Z = z });
+        }
+    }
+
+    public void AddGoldPickup(string alias, float time, float x, float z) {
+        lock(_lock) {
+            _goldPickups.Add(new() { Player = alias, Time = time, X = x, Z = z });
+        }
+    }
+
+    private void AssignGold() {
+        var piles = _markers.Where(x => x.Kind == ReplayMarkerKind.Gold).ToList();
+        var assigned = GoldPileData.Assign([.. piles.Select(x => (x.End - ArenaEventData.TakenSeconds, new Vector2(x.X, x.Z)))], [.. _goldPickups.Select(x => (x.Time, new Vector2(x.X, x.Z)))]);
+        for(int i = 0; i < piles.Count; i++) piles[i].Player = assigned[i] >= 0 ? _goldPickups[assigned[i]].Player : null;
+    }
+
+    //for the log. null on other arenas
+    public string? DescribeGold() {
+        lock(_lock) {
+            AssignGold();
+            var piles = _markers.Where(x => x.Kind == ReplayMarkerKind.Gold).ToList();
+            return piles.Count + _goldPickups.Count == 0 ? null : $"Gold: {piles.Count} piles, {_goldPickups.Count} pickups, {piles.Count(x => x.Player != null)} matched";
         }
     }
 
@@ -215,6 +239,7 @@ internal class ReplayRecorder {
     public ReplayRecording Snapshot() {
         lock(_lock) {
             ReplayRecording recording = new() { Start = Start };
+            AssignGold();
             foreach(var (alias, track) in _players) {
                 track.Writer.Flush();
                 recording.Players[alias] = track.Stream.ToArray();

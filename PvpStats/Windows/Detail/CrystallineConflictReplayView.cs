@@ -676,7 +676,13 @@ internal class CrystallineConflictReplayView {
                 continue;
             }
             //already picked up
-            if(ArenaEventData.IsTaken(marker.Kind) && _time > marker.End - ArenaEventData.TakenSeconds) continue;
+            if(ArenaEventData.IsTaken(marker.Kind) && _time > marker.End - ArenaEventData.TakenSeconds) {
+                //show who took the gold for 5s
+                if(marker.Player != null && _time < marker.End - ArenaEventData.TakenSeconds + 5f && _tracks.FirstOrDefault(x => x.Alias.Equals(marker.Player)) is { } taker) {
+                    Label(toScreen(new(marker.X, marker.Z)), taker.Alias.Name, ImGui.GetColorU32(taker.Friendly ? _plugin.Configuration.Colors.CCPlayerTeam : _plugin.Configuration.Colors.CCEnemyTeam));
+                }
+                continue;
+            }
             if(_time > marker.End + 0.3f) continue;
             var point = toScreen(MarkerPosition(marker));
             switch(marker.Kind) {

@@ -341,6 +341,11 @@ internal class CrystallineConflictMatchManager : IDisposable {
                         }
                     }
                 }
+            } else if(type == (uint)ActorControlCategory.ArenaPickup && source == GoldPileData.PickupSource) {
+                if(_replayRecorder is { } recorder && !(_currentMatch?.IsCompleted ?? true) && _plugin.ObjectTable.SearchByEntityId(sourceEntityId) is IPlayerCharacter taker) {
+                    var world = _plugin.DataManager.GetExcelSheet<World>().GetRow(taker.HomeWorld.RowId).Name.ToString();
+                    recorder.AddGoldPickup(new PlayerAlias(taker.Name.ToString(), world), (float)(now - recorder.Start).TotalSeconds, taker.Position.X, taker.Position.Z);
+                }
             } else if(type == (uint)ActorControlCategory.CCPot) {
                 var player = _plugin.ObjectTable.SearchByEntityId(sourceEntityId);
 
@@ -865,6 +870,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
 #endif
         _scoreboardPayloadReceived = true;
         if(_replayRecorder != null) Plugin.Log2.Information(_replayRecorder.DescribeLimitGauges());
+        if(_replayRecorder?.DescribeGold() is { } gold) Plugin.Log2.Information(gold);
 
         CrystallineConflictResultsPacket resultsPacket;
         unsafe {
@@ -891,6 +897,7 @@ internal class CrystallineConflictMatchManager : IDisposable {
 #endif
         _scoreboardPayloadReceived = true;
         if(_replayRecorder != null) Plugin.Log2.Information(_replayRecorder.DescribeLimitGauges());
+        if(_replayRecorder?.DescribeGold() is { } gold) Plugin.Log2.Information(gold);
 
         CrystallineConflictResultsPacket resultsPacket;
         unsafe {
