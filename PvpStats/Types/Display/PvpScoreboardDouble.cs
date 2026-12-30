@@ -28,7 +28,7 @@ public class PvpScoreboardDouble : IEquatable<PvpScoreboardDouble> {
         DamageDealt = teamScoreboard.DamageDealt != 0 ? (double)playerScoreboard.DamageDealt / teamScoreboard.DamageDealt : 0;
         DamageTaken = teamScoreboard.DamageTaken != 0 ? (double)playerScoreboard.DamageTaken / teamScoreboard.DamageTaken : 0;
         HPRestored = teamScoreboard.HPRestored != 0 ? (double)playerScoreboard.HPRestored / teamScoreboard.HPRestored : 0;
-        KillsAndAssists = ((double)playerScoreboard.Kills + playerScoreboard.Assists) / (teamScoreboard.Kills + teamScoreboard.Assists);
+        KillsAndAssists = teamScoreboard.Kills + teamScoreboard.Assists != 0 ? ((double)playerScoreboard.Kills + playerScoreboard.Assists) / (teamScoreboard.Kills + teamScoreboard.Assists) : 0;
     }
 
     public PvpScoreboardDouble(ScoreboardTally playerScoreboard, ScoreboardTally teamScoreboard) {
@@ -38,7 +38,7 @@ public class PvpScoreboardDouble : IEquatable<PvpScoreboardDouble> {
         DamageDealt = teamScoreboard.DamageDealt != 0 ? (double)playerScoreboard.DamageDealt / teamScoreboard.DamageDealt : 0;
         DamageTaken = teamScoreboard.DamageTaken != 0 ? (double)playerScoreboard.DamageTaken / teamScoreboard.DamageTaken : 0;
         HPRestored = teamScoreboard.HPRestored != 0 ? (double)playerScoreboard.HPRestored / teamScoreboard.HPRestored : 0;
-        KillsAndAssists = ((double)playerScoreboard.Kills + playerScoreboard.Assists) / (teamScoreboard.Kills + teamScoreboard.Assists);
+        KillsAndAssists = teamScoreboard.Kills + teamScoreboard.Assists != 0 ? ((double)playerScoreboard.Kills + playerScoreboard.Assists) / (teamScoreboard.Kills + teamScoreboard.Assists) : 0;
     }
 
     public static PvpScoreboardDouble operator /(PvpScoreboardDouble a, double b) {

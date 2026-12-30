@@ -117,7 +117,7 @@ public class PlayerAlias : IEquatable<PlayerAlias>, IEquatable<PvpPlayer>, IEqua
     }
 
     public override int GetHashCode() {
-        return string.GetHashCode(FullName);
+        return FullName.GetHashCode(StringComparison.OrdinalIgnoreCase);
     }
 
     public int CompareTo(PlayerAlias? other) {

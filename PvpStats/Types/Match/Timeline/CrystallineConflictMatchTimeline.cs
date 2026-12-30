@@ -183,9 +183,9 @@ internal class CrystallineConflictMatchTimeline : PvpMatchTimeline {
                 }
 
                 foreach(var actionAnalytics in player.Value) {
-                    if(actionIdLookup.TryGetValue(actionAnalytics.Key, out var setId)) {
+                    if(actionIdLookup.TryGetValue(actionAnalytics.Key + offset, out var setId)) {
                         var setIndex = setId - ActionSetOffset;
-                        var actionParams = ActionSet.Sets[(int)setIndex].Actions[actionAnalytics.Key];
+                        var actionParams = ActionSet.Sets[(int)setIndex].Actions[actionAnalytics.Key + offset];
 
                         if(!resultAnalytics.TryGetValue(setId, out var existingSet)) {
                             existingSet = new();
@@ -230,9 +230,9 @@ internal class CrystallineConflictMatchTimeline : PvpMatchTimeline {
                 }
 
                 foreach(var actionAnalytics in nameId.Value) {
-                    if(actionIdLookup.TryGetValue(actionAnalytics.Key, out var setId)) {
+                    if(actionIdLookup.TryGetValue(actionAnalytics.Key + offset, out var setId)) {
                         var setIndex = setId - ActionSetOffset;
-                        var actionParams = ActionSet.Sets[(int)setIndex].Actions[actionAnalytics.Key];
+                        var actionParams = ActionSet.Sets[(int)setIndex].Actions[actionAnalytics.Key + offset];
 
                         if(!resultAnalytics.TryGetValue(setId, out var existingSet)) {
                             existingSet = new();
