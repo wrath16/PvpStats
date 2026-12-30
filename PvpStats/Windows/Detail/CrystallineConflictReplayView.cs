@@ -150,16 +150,10 @@ internal class CrystallineConflictReplayView {
             if(marker.Kind == ReplayMarkerKind.Cast) {
                 //also skips bomb casts, the fuse already shows the timer
                 if(!ArenaEventData.Casts.TryGetValue(marker.Id, out var cast)) continue;
-                if(ArenaEventData.IsSandpitCreature(cast.Caster)) {
-                    Vector2 position = new(marker.X, marker.Z);
-                    float from = marker.Start - ArenaEventData.CreatureBeforeSeconds, to = marker.End;
-                    //the antlion casts twice at once
-                    int same = _creatures.FindIndex(x => x.Kind == cast.Caster && Vector2.Distance(x.Position, position) < 2f && from <= x.To && to >= x.From);
-                    if(same >= 0) {
-                        _creatures[same] = (cast.Caster, position, Math.Min(_creatures[same].From, from), Math.Max(_creatures[same].To, to));
-                    } else {
-                        _creatures.Add((cast.Caster, position, from, to));
-                    }
+                //the antlion only comes out once Landslip has landed
+                if(ArenaEventData.IsSandpitCreature(cast.Caster) && marker.Id != ArenaEventData.Landslip) {
+                    float from = marker.Id == ArenaEventData.Devour ? marker.End - ArenaEventData.DevourAfterLandslipSeconds : marker.Start;
+                    _creatures.Add((cast.Caster, new(marker.X, marker.Z), from, marker.End));
                 }
             }
             _markers.Add(marker);
