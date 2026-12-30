@@ -85,9 +85,9 @@ internal class ReplayRecorder {
     }
 
     //game thread only
-    public void SampleLimitGauges(IGameGui gameGui, float time, IReadOnlyDictionary<string, IPlayerCharacter> players, string? localAlias) {
+    public void SampleLimitGauges(IGameGui gameGui, float time, IReadOnlyDictionary<string, IPlayerCharacter> players, string? localAlias, IReadOnlyDictionary<string, byte> matchData) {
         lock(_lock) {
-            _limitGaugeReader.Update(gameGui, _limitGauge, time, players, localAlias);
+            _limitGaugeReader.Update(gameGui, _limitGauge, time, players, localAlias, matchData);
         }
     }
 

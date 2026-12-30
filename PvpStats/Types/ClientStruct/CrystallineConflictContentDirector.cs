@@ -50,6 +50,7 @@ internal unsafe struct CCPlayer {
     [FieldOffset(Offset + 0xE0)] public uint EntityId;
     [FieldOffset(Offset + 0xE8)] public CCTeam Team;
     [FieldOffset(Offset + 0xE9)] public byte ClassJobId;
+    [FieldOffset(Offset + 0xF0)] public byte LimitGauge;                     //in percent
     [FieldOffset(Offset + 0x128)] public ushort WorldId;
     [FieldOffset(Offset + 0x12C)] public byte ColosseumMatchRankId;
     [FieldOffset(Offset + 0x12D)] public byte Riser;
