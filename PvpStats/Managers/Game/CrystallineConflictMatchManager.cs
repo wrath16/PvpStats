@@ -445,10 +445,10 @@ internal class CrystallineConflictMatchManager : IDisposable {
                 };
                 //the first packet is only the animation. the circle appears with the second, ~1s later (SGE, SCH) or ~2s (PCT)
                 //moving Mesotes right as it expires does nothing, the status is already gone
-                bool tooLate = actionId == (uint)LimitBreak.Mesotes2 && !((IPlayerCharacter)actor).StatusList.Any(x => x.StatusId == LimitCircleData.Circles[actionId].Status);
-                if(!isPet && !tooLate && effectHeader->AnimationVariation != 0 && LimitCircleData.Circles.ContainsKey(actionId) && _replayRecorder is { } recorder && !(_currentMatch?.IsCompleted ?? true)) {
-                    //the caster may have moved since
-                    var position = targetPos != null ? *targetPos : actor.Position;
+                bool tooLate = actionId == (uint)LimitBreak.Mesotes2 && !((IPlayerCharacter)actor).StatusList.Any(x => x.StatusId == PersistentAreaEffectData.Circles[actionId].Status);
+                if(!isPet && !tooLate && effectHeader->AnimationVariation != 0 && PersistentAreaEffectData.Circles.ContainsKey(actionId) && _replayRecorder is { } recorder && !(_currentMatch?.IsCompleted ?? true)) {
+                    //the caster may have moved since. Doton has no position but is always under the ninja
+                    var position = targetPos != null && actionId != PersistentAreaEffectData.Doton ? *targetPos : actor.Position;
                     recorder.AddLimitCircle(actorAlias, actionId, (float)(now - recorder.Start).TotalSeconds, position.X, position.Z);
                     Plugin.Log2.Debug($"ground circle: {spell.Name} {actionId} at {position} caster: {actor.Position} variation: {effectHeader->AnimationVariation}");
                 }

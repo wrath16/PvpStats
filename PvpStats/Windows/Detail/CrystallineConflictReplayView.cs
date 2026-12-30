@@ -164,7 +164,7 @@ internal class CrystallineConflictReplayView {
             }
             _markers.Add(marker);
         }
-        _circles.AddRange(_markers.Where(x => x.Kind == ReplayMarkerKind.LimitCircle && LimitCircleData.Circles.ContainsKey(x.Id)).OrderByDescending(x => LimitCircleData.Circles[x.Id].Radius));
+        _circles.AddRange(_markers.Where(x => x.Kind == ReplayMarkerKind.LimitCircle && PersistentAreaEffectData.Circles.ContainsKey(x.Id)).OrderByDescending(x => PersistentAreaEffectData.Circles[x.Id].Radius));
         foreach(var arenaEvent in timeline.ArenaEvents ?? []) {
             if(arenaEvent.Kind == ArenaEventKind.HeatWave) _heatWaves.Add((float)(arenaEvent.Timestamp - replay.Start).TotalSeconds);
             if(arenaEvent.Kind == ArenaEventKind.Onmyojutsu) {
@@ -351,7 +351,7 @@ internal class CrystallineConflictReplayView {
         ImGui.SameLine();
         if(_markers.Count > 0 || _heatWaves.Count > 0) {
             ImGui.Checkbox("Events", ref _showArena);
-            ImGuiHelper.WrappedTooltip("The arena's events: bombs and the orbs they leave, feathers, tornadoes and green orbs, the clockwork yojimbo and onmyoji and Kageyama's gold, geysers and sandpit creatures, and the circles of Mesotes, Advent of Chocobastion, Seraph and Bishop Autoturret. A number is the seconds until it goes off.");
+            ImGuiHelper.WrappedTooltip("The arena's events: bombs and the orbs they leave, feathers, tornadoes and green orbs, the clockwork yojimbo and onmyoji and Kageyama's gold, geysers and sandpit creatures, and the circles of Mesotes, Advent of Chocobastion, Seraph, Bishop Autoturret, Doton and Salted Earth. A number is the seconds until it goes off.");
             ImGui.SameLine();
         }
         if(_hasKits) {
@@ -600,7 +600,7 @@ internal class CrystallineConflictReplayView {
         //ground circles. largest first so small ones stay visible
         foreach(var marker in _circles) {
             if(_time < marker.Start || _time >= marker.End) continue;
-            var circle = LimitCircleData.Circles[marker.Id];
+            var circle = PersistentAreaEffectData.Circles[marker.Id];
             bool friendly = marker.Player != null && (_tracks.FirstOrDefault(x => x.Alias.Equals(marker.Player))?.Friendly ?? false);
             uint team = ImGui.GetColorU32(friendly ? _plugin.Configuration.Colors.CCPlayerTeam : _plugin.Configuration.Colors.CCEnemyTeam) & 0x00FFFFFF;
             var point = toScreen(new(marker.X, marker.Z));

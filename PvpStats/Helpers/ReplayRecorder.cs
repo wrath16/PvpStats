@@ -157,7 +157,7 @@ internal class ReplayRecorder {
     //ignores repeat packets of the same use
     public void AddLimitCircle(string alias, uint actionId, float time, float x, float z) {
         lock(_lock) {
-            float seconds = LimitCircleData.Circles[actionId].Seconds;
+            float seconds = PersistentAreaEffectData.Circles[actionId].Seconds;
             ReplayMarker? Last(uint id) => _markers.FindLast(m => m.Kind == ReplayMarkerKind.LimitCircle && m.Player == alias && m.Id == id && time < m.Start + seconds);
             if(Last(actionId) != null) return;
             float end = time + seconds;
@@ -168,7 +168,7 @@ internal class ReplayRecorder {
             ReplayMarker marker = new() { Kind = ReplayMarkerKind.LimitCircle, Id = actionId, Start = time, End = end, X = x, Z = z, Player = alias };
             _markers.Add(marker);
             //these get the status before the circle appears
-            _circles[alias] = (marker, actionId is (uint)LimitBreak.Mesotes2 or LimitCircleData.SummonSeraph or LimitCircleData.BishopAutoturret);
+            _circles[alias] = (marker, actionId is (uint)LimitBreak.Mesotes2 or PersistentAreaEffectData.SummonSeraph or PersistentAreaEffectData.BishopAutoturret);
         }
     }
 
@@ -176,7 +176,7 @@ internal class ReplayRecorder {
     public void SeeStatuses(string alias, float time, IEnumerable<uint> statuses) {
         lock(_lock) {
             if(!_circles.TryGetValue(alias, out var circle)) return;
-            if(statuses.Contains(LimitCircleData.Circles[circle.Marker.Id].Status)) {
+            if(statuses.Contains(PersistentAreaEffectData.Circles[circle.Marker.Id].Status)) {
                 _circles[alias] = (circle.Marker, true);
             } else if(circle.Seen) {
                 circle.Marker.End = Math.Min(circle.Marker.End, time);
