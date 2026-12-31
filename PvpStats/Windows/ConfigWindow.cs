@@ -670,7 +670,7 @@ internal class ConfigWindow : Window {
             });
         }
         ImGuiHelper.HelpMarker("Records where everyone is during a match so it can be played back from the match details. About 150 KB per match.");
-        bool deleteOldReplaysCC = _plugin.Configuration.DeleteOldReplaysCC ?? false;
+        bool deleteOldReplaysCC = _plugin.Configuration.DeleteOldReplaysCC ?? true;
         if(ImGui.Checkbox("Delete old Crystalline Conflict replays", ref deleteOldReplaysCC)) {
             _plugin.Configuration.DeleteOldReplaysCC = deleteOldReplaysCC;
             _plugin.DataQueue.QueueDataOperation(() => {

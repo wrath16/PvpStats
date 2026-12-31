@@ -262,7 +262,7 @@ public sealed class Plugin : IDalamudPlugin {
 
     //only runs on startup, so typing a number in the settings doesn't delete anything
     private async Task DeleteOldReplays() {
-        if(!(Configuration.DeleteOldReplaysCC ?? false) || Configuration.DeleteReplaysAfterDaysCC < 1) return;
+        if(!(Configuration.DeleteOldReplaysCC ?? true) || Configuration.DeleteReplaysAfterDaysCC < 1) return;
         try {
             var cutoff = DateTime.UtcNow.AddDays(-Configuration.DeleteReplaysAfterDaysCC);
             var old = CCCache.Matches

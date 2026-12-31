@@ -24,9 +24,9 @@ public class Configuration : IPluginConfiguration {
     public bool? EnableEnhancedTrackingCC { get; set; }
     public bool? ShowAdvancedScoreboardCC { get; set; }
     public bool? EnableReplayCC { get; set; }
-    //null = off
+    //null = on
     public bool? DeleteOldReplaysCC { get; set; }
-    public int DeleteReplaysAfterDaysCC { get; set; } = 90;
+    public int DeleteReplaysAfterDaysCC { get; set; } = 14;
     public bool KeepFavoriteReplaysCC { get; set; } = true;
     public bool? EnableTimelineFL { get; set; }
     public bool? EnableTimelineRW { get; set; }

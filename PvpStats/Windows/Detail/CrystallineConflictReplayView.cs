@@ -362,11 +362,20 @@ internal class CrystallineConflictReplayView {
             _follow = false;
         }
         ImGuiHelper.WrappedTooltip("Scroll to zoom, drag to move the map.");
+        ImGuiHelper.HelpMarker(StorageHelp());
         var lastKnockout = _knockouts.LastOrDefault(x => x.Time <= _time && _time - x.Time < 6f);
         if(lastKnockout.Text != null) {
             ImGui.SameLine();
             ImGui.TextColored(lastKnockout.Friendly ? _plugin.Configuration.Colors.CCPlayerTeam : _plugin.Configuration.Colors.CCEnemyTeam, $"{Clock(lastKnockout.Time)} {lastKnockout.Text}");
         }
+    }
+
+    private string StorageHelp() {
+        var config = _plugin.Configuration;
+        string kept = config.DeleteOldReplaysCC ?? true
+            ? $"Replays are deleted after {config.DeleteReplaysAfterDaysCC} day{(config.DeleteReplaysAfterDaysCC == 1 ? "" : "s")}{(config.KeepFavoriteReplaysCC ? ", except for favorite matches" : "")}."
+            : "Old replays are not deleted.";
+        return $"{kept} A replay takes about 150 KB. You can change this or turn recording off in the settings, under Performance.";
     }
 
     //seek bar with knockout ticks
