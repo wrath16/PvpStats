@@ -3,16 +3,10 @@ using System.Collections.Generic;
 
 namespace PvpStats.Helpers;
 
-/// <summary>
-/// Statuses that cut damage in PvP, and the sum that turns a hit into the
-/// damage those statuses prevented. Reductions come from the action tooltips
-/// and were checked against a few hundred logged matches: the same action's
-/// damage with and without each status differs by exactly the tooltip value.
-/// </summary>
+//PvP damage reductions. values are from the tooltips, checked against combat logs
 public static class MitigationData {
-    /// <param name="Reduction">Share of damage removed, per stack when <paramref name="PerStack"/>.</param>
-    /// <param name="OnAttacker">The status sits on the attacker and lowers the damage they deal.</param>
-    /// <param name="SourceOnly">Only applies to hits between the holder and whoever applied it.</param>
+    //Reduction is per stack if PerStack. OnAttacker: debuff on the attacker
+    //SourceOnly: only between the holder and whoever applied it
     public readonly record struct Entry(double Reduction, bool OnAttacker = false, bool SourceOnly = false, bool PerStack = false);
 
     public readonly record struct StatusOn(uint StatusId, uint Source, int Stacks);
@@ -20,43 +14,30 @@ public static class MitigationData {
     public readonly record struct Share(uint Source, uint StatusId, double Amount);
 
     public const uint Guard = 3054;
-    /// <summary>Guard while Shield Smite or Chain Stratagem has halved it.</summary>
+    //after Shield Smite or Chain Stratagem
     public const uint GuardHalved = 3673;
 
-    /// <summary>What Guard, in either form, prevented.</summary>
+    //damage prevented by Guard, normal or halved
     public static double GuardShare(IReadOnlyDictionary<uint, double> statuses)
         => statuses.GetValueOrDefault(Guard) + statuses.GetValueOrDefault(GuardHalved);
 
-    /// <summary>
-    /// A hit this large on a guarding player ignored Guard (Enchanted Riposte,
-    /// Seiton Tenchu and so on): at 99% off, nothing that respects Guard gets
-    /// near it.
-    /// </summary>
+    //anything above this on a guarding player ignored Guard (Enchanted Riposte, Seiton Tenchu etc.)
     public const uint GuardIgnoredAbove = 1200;
 
-    /// <summary>
-    /// Statuses that nullify hits outright instead of reducing them. Mesotes
-    /// (Sage's limit break) does it for allies in the circle against enemies
-    /// who are not under its Lype. Such a hit arrives marked as nullified with
-    /// no damage, so what it would have done is taken from
-    /// <see cref="TypicalDamageData"/>.
-    /// </summary>
+    //invulnerabilities. the game reports 0 damage for these, so TypicalDamageData is used instead
+    //Mesotes only works against enemies without Lype
     public static readonly IReadOnlySet<uint> Nullifying = new HashSet<uint> {
         3119, //Mesotes
     };
 
-    /// <summary>
-    /// Whether a damage effect was nullified by an invulnerability: no damage,
-    /// and the game's marker for it. A hit a barrier soaked whole, or one that
-    /// Guard cut, also reads zero but is marked differently.
-    /// </summary>
+    //0 damage and flagged as invulnerable. fully absorbed or guarded hits are also 0 but have a different flag
     public static bool IsNullified(byte param0, uint amount) => amount == 0 && (param0 & 0x0F) == 0x01;
 
-    /// <summary>Whether a damage effect landed with nothing odd about it, for learning what an action usually does.</summary>
+    //normal hit, usable for typical damage
     public static bool IsPlainHit(byte param0, uint amount) => amount > 0 && (param0 & 0x0F) == 0;
 
     public static readonly IReadOnlyDictionary<uint, Entry> Statuses = new Dictionary<uint, Entry> {
-        //damage taken down, on the player being hit
+        //reductions on the target
         { Guard, new(0.99) },
         { GuardHalved, new(0.50) },
         { 2282, new(0.08) }, //Embolden
@@ -79,7 +60,7 @@ public static class MitigationData {
         { 3210, new(0.33) }, //Phalanx
         { 3162, new(0.25) }, //Honing Dance
         { 3052, new(0.25) }, //Relentless Rush
-        //damage dealt down, on the attacker
+        //debuffs on the attacker
         { 3106, new(0.10, OnAttacker: true, PerStack: true) }, //Celestial Tide, 3 stacks falling to 1
         { 3179, new(0.50, OnAttacker: true, SourceOnly: true) }, //Horrid Roar
         { 4333, new(0.33, OnAttacker: true) }, //Lethargy
@@ -88,15 +69,9 @@ public static class MitigationData {
         { 3242, new(0.15, OnAttacker: true, SourceOnly: true) }, //Monomachy
     };
 
-    /// <summary>
-    /// Damage the statuses in play prevented, split between whoever applied
-    /// them. Reductions multiply, so the hit would have been
-    /// damage / product(1 - r) without them; the difference is shared out by
-    /// each status's log weight, which keeps the split independent of order.
-    /// </summary>
-    /// <param name="damage">Damage that got through, barriers included.</param>
-    /// <param name="onTarget">Statuses on the player hit.</param>
-    /// <param name="onAttacker">Statuses on the attacker, or null when unknown.</param>
+    //splits the prevented damage between whoever applied each status
+    //unmitigated damage is damage / product(1 - r), shared by log weight so order doesn't matter
+    //damage includes shields. onAttacker is null if unknown
     public static void Split(double damage, uint attacker, uint target, IEnumerable<StatusOn> onTarget, IEnumerable<StatusOn>? onAttacker, List<Share> results) {
         results.Clear();
         if(damage <= 0) return;

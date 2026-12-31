@@ -2,14 +2,8 @@ using System.Collections.Generic;
 
 namespace PvpStats.Helpers;
 
-/// <summary>
-/// What each PvP action typically hits a player for: the median of its direct
-/// hits over a few hundred logged Crystalline Conflict matches, leaving out
-/// hits that were guarded or nullified. Used to put a number on a hit that an
-/// invulnerability nullified, where the game reports no damage at all.
-/// Generated from combat logs; an action missing here falls back on what it
-/// has been seen doing in the current match.
-/// </summary>
+//median damage per action from combat logs, without guarded or nullified hits
+//used for nullified hits, which the game reports as 0. missing actions use the average seen this match
 public static class TypicalDamageData {
     public static readonly IReadOnlyDictionary<uint, uint> Actions = new Dictionary<uint, uint> {
         { 28725, 27000 }, //Elemental Impact

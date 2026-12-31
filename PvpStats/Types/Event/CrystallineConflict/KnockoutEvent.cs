@@ -12,7 +12,7 @@ public class KnockoutEvent : MatchEvent {
     public uint? KillerNameId { get; set; }
     public BattleCharaSnapshot? CreditedKillerSnapshot { get; set; }
     public BattleCharaSnapshot? VictimSnapshot { get; set; }
-    //VictimSnapshot is taken after death, when MP is already 0
+    //MP is already 0 in VictimSnapshot, since it's taken after death
     public uint? VictimLastAliveMP { get; set; }
     public DateTime? VictimLastGuard { get; set; }
 

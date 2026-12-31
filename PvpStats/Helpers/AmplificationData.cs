@@ -3,20 +3,13 @@ using System.Collections.Generic;
 
 namespace PvpStats.Helpers;
 
-/// <summary>
-/// Statuses that raise damage in PvP, and the sum that turns a hit into the
-/// extra damage each one added. The bonuses come from the action tooltips
-/// and were checked against a few hundred logged matches: the same action's
-/// damage with and without each status differs by exactly the tooltip value,
-/// and several at once multiply.
-/// </summary>
+//PvP damage buffs and debuffs. values are from the tooltips, checked against combat logs. they stack multiplicatively
 public static class AmplificationData {
-    /// <param name="Bonus">Extra damage as a share, per stack when <paramref name="PerStack"/>.</param>
-    /// <param name="OnAttacker">A buff on the attacker; otherwise a debuff on the player being hit.</param>
+    //Bonus is per stack if PerStack. OnAttacker: buff on the attacker, otherwise debuff on the target
     public readonly record struct Entry(double Bonus, bool OnAttacker = false, bool PerStack = false);
 
     public static readonly IReadOnlyDictionary<uint, Entry> Statuses = new Dictionary<uint, Entry> {
-        //damage taken up, on the player being hit
+        //debuffs on the target
         { 3053, new(0.05, PerStack: true) }, //Relentless Shrapnel
         { 3154, new(0.20) }, //Chain Saw
         { 3085, new(0.20) }, //Miracle of Nature
@@ -27,7 +20,7 @@ public static class AmplificationData {
         { 3113, new(0.10) }, //Toxikon
         { 4303, new(0.10) }, //Dokumori
         { 4111, new(0.10) }, //Clawed Muse
-        //damage dealt up, on the attacker
+        //buffs on the attacker
         { 3105, new(0.10, OnAttacker: true, PerStack: true) }, //Celestial River
         { 3145, new(0.10, OnAttacker: true) }, //Heroes' Fantasia, from Final Fantasia
         { 3139, new(0.05, OnAttacker: true) }, //Frontline March
@@ -37,11 +30,7 @@ public static class AmplificationData {
         { 2022, new(0.10, OnAttacker: true) }, //Saber Dance
     };
 
-    /// <summary>
-    /// The part of a hit that the amplifications in play added, split between
-    /// whoever applied each one. What the attacker's own amplifications added
-    /// is theirs already and is left out.
-    /// </summary>
+    //splits the extra damage of a hit between whoever applied each status. skips the attacker's own
     public static void Split(double damage, uint attacker, IEnumerable<MitigationData.StatusOn> onTarget, IEnumerable<MitigationData.StatusOn>? onAttacker, List<MitigationData.Share> results) {
         results.Clear();
         if(damage <= 0) return;

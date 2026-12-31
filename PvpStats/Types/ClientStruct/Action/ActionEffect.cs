@@ -89,6 +89,7 @@ public enum ActorControlCategory : ushort {
     FallDamage = 0x2D,
     Targetable = 0x36,
     DirectorUpdate = 0x6D,
+    ArenaPickup = 0x94,     //source is what was picked up
     Emote = 0x122,
     SetTargetSign = 0x1F6,
     LimitBreak = 0x1F9,

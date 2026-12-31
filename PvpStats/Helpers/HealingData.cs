@@ -4,38 +4,30 @@ using System.Linq;
 
 namespace PvpStats.Helpers;
 
-/// <summary>
-/// What the scoreboard's HP Restored counts, for splitting it by source.
-/// Checked against a few hundred logged matches: a heal counts in full,
-/// overheal included, for whoever cast it, with the exceptions below.
-/// </summary>
+//splits HP Restored by source. the scoreboard counts full heals including overheal for the caster, except where noted below
 public static class HealingData {
-    /// <summary>Every job has these two, so the scoreboard can leave them out of HP Restored.</summary>
+    //every job has these
     public const uint Recuperate = 29711;
     public const uint Elixir = 29055;
 
     public static bool IsCommon(uint sourceKey) => sourceKey == Recuperate || sourceKey == Elixir;
 
-    /// <summary>What Recuperate and Standard-issue Elixir restored.</summary>
+    //from Recuperate and Standard-issue Elixir
     public static double CommonShare(IReadOnlyDictionary<uint, double> sources)
         => sources.GetValueOrDefault(Recuperate) + sources.GetValueOrDefault(Elixir);
 
-    /// <summary>HP restored without overheal, with or without those two.</summary>
+    //without overheal
     public static double Effective(IReadOnlyDictionary<uint, double>? sources, bool countCommon)
         => sources == null ? 0 : sources.Where(x => countCommon || !IsCommon(x.Key)).Sum(x => x.Value);
 
-    /// <summary>The heal a hit on a claimed player gives back counts for the claimed player, not the Paladin or the attacker.</summary>
+    //counts for the player who gets healed, not the Paladin or the attacker
     public const uint SacredClaim = 3025;
     public const uint SacredClaimHeal = 3000;
 
-    /// <summary>Its heal counts for nobody.</summary>
+    //not counted for anyone
     public const uint SoleSurvivor = 1306;
 
-    /// <summary>
-    /// Statuses that cut the healing their holder receives. Each takes 15%
-    /// and they multiply: a 16,000 Recuperate lands for 13,600 under one and
-    /// 11,560 under two.
-    /// </summary>
+    //15% healing reduction each, multiplicative
     public static readonly IReadOnlySet<uint> HealingDown = new HashSet<uint> {
         1306, //Sole Survivor
         3090, //Biolytic
@@ -44,16 +36,11 @@ public static class HealingData {
 
     public const double HealingDownAmount = 0.15;
 
-    /// <summary>What a heal that landed for this much lost to that many healing reductions.</summary>
+    //HP lost to healing reductions
     public static double Reduced(double amount, int reductions)
         => reductions <= 0 ? 0 : amount * (Math.Pow(1 / (1 - HealingDownAmount), reductions) - 1);
 
-    /// <summary>
-    /// Heals the reductions were seen to cut, in logged matches. Heals that
-    /// come from damage dealt or a share of max HP (Bloodcoil, Standard-issue
-    /// Elixir, Sacred Claim and so on) are not cut and are left out, as is
-    /// anything not seen under a reduction yet.
-    /// </summary>
+    //heals affected by the reductions above, from combat logs. heals based on damage dealt or % of max HP (Bloodcoil, Elixir, Sacred Claim) aren't affected
     public static readonly IReadOnlySet<uint> ReducibleActions = new HashSet<uint> {
         Recuperate,
         29224, //Cure II
@@ -75,10 +62,7 @@ public static class HealingData {
         41454, 41455, //Tendo Setsugekka, Tendo Kaeshi Setsugekka
     };
 
-    /// <summary>
-    /// Statuses that heal on a tick of their own. Like the shared tick, they
-    /// keep the reductions their target had when they were applied.
-    /// </summary>
+    //these have their own tick. reductions are snapshotted when the status is applied
     public static readonly IReadOnlySet<uint> OwnTicks = new HashSet<uint> {
         4296, //Catharsis of Corundum
         3111, //Haimatinon
@@ -87,14 +71,10 @@ public static class HealingData {
         3230, //Everlasting Flight
     };
 
-    /// <summary>Added to a status id so it can share a dictionary with action ids.</summary>
+    //keeps status ids separate from action ids in the same dictionary
     public const uint StatusOffset = 1000000;
 
-    /// <summary>
-    /// Statuses that heal on the shared tick, and what one tick usually
-    /// restores. That tick arrives as one number per player with no source,
-    /// so it is split between the ones the player has by these amounts.
-    /// </summary>
+    //status -> usual heal per tick. the game sends one combined tick with no source, so it's split using these
     public static readonly IReadOnlyDictionary<uint, double> Ticks = new Dictionary<uint, double> {
         { 2038, 4000 }, //Temperance
         { 3099, 3000 }, //Diurnal Benefic
@@ -102,7 +82,7 @@ public static class HealingData {
         { 3037, 5000 }, //Salted Earth
         { 3230, 4000 }, //Everlasting Flight
         { 3189, 5000 }, //Meisui
-        { 3752, 5000 }, //Oasal Balm, the Red Sands oasis: nobody's heal
+        { 3752, 5000 }, //Oasal Balm (Red Sands oasis), no caster
         { 3753, 7500 }, //Oasal Balm
     };
 }

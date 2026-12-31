@@ -23,6 +23,11 @@ public class Configuration : IPluginConfiguration {
     public bool? EnableActionAnalyticsCC { get; set; }
     public bool? EnableEnhancedTrackingCC { get; set; }
     public bool? ShowAdvancedScoreboardCC { get; set; }
+    public bool? EnableReplayCC { get; set; }
+    //null = on
+    public bool? DeleteOldReplaysCC { get; set; }
+    public int DeleteReplaysAfterDaysCC { get; set; } = 14;
+    public bool KeepFavoriteReplaysCC { get; set; } = true;
     public bool? EnableTimelineFL { get; set; }
     public bool? EnableTimelineRW { get; set; }
 
@@ -35,6 +40,7 @@ public class Configuration : IPluginConfiguration {
     public bool? MitigationCountsGuardCC { get; set; }
     public bool? HealingCountsRecuperateCC { get; set; }
     public bool? DamageCountsAmplificationCC { get; set; }
+    public bool? DamageCountsShieldsCC { get; set; }
     public bool AnchorTeamNames { get; set; } = true;
     //public bool? JobIconCells { get; set; }
     public bool ResizeableMatchWindow { get; set; } = true;
