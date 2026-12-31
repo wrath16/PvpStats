@@ -34,16 +34,12 @@ public static class MitigationData {
     /// </summary>
     public const uint GuardIgnoredAbove = 1200;
 
-    /// <summary>
-    /// Statuses that nullify hits outright instead of reducing them. Mesotes
-    /// (Sage's limit break) does it for allies in the circle against enemies
-    /// who are not under its Lype. Such a hit arrives marked as nullified with
-    /// no damage, so what it would have done is taken from
-    /// <see cref="TypicalDamageData"/>.
-    /// </summary>
-    public static readonly IReadOnlySet<uint> Nullifying = new HashSet<uint> {
+    //invulnerabilities. the game reports 0 damage for these, so TypicalDamageData is used instead
+    //Mesotes only works against enemies without Lype, so Hallowed Ground gets the credit if both are up
+    public static readonly uint[] Nullifying = [
+        1302, //Hallowed Ground
         3119, //Mesotes
-    };
+    ];
 
     /// <summary>
     /// Whether a damage effect was nullified by an invulnerability: no damage,
